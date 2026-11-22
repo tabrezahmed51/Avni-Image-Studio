@@ -224,7 +224,7 @@ function createOpenRouterClient(config: ProviderConfig): ProviderClient {
         return { provider: 'openrouter', model: actualModel, output: text, text, usedFallback };
       } catch (err) {
         if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
-          throw new Error('OpenRouter chat request timed out (40s limit exceeded).');
+          throw new Error('OpenRouter chat request timed out (40s limit exceeded).', { cause: err });
         }
         throw err;
       }
@@ -263,7 +263,7 @@ function createOpenRouterClient(config: ProviderConfig): ProviderClient {
         return { provider: 'openrouter', model: actualModel, output: imageUrl, imageUrl, usedFallback };
       } catch (err) {
         if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
-          throw new Error('OpenRouter T2I request timed out (40s limit exceeded).');
+          throw new Error('OpenRouter T2I request timed out (40s limit exceeded).', { cause: err });
         }
         throw err;
       }
@@ -304,7 +304,7 @@ function createOpenRouterClient(config: ProviderConfig): ProviderClient {
         return { provider: 'openrouter', model: actualModel, output: imageUrl, imageUrl, usedFallback };
       } catch (err) {
         if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
-          throw new Error('OpenRouter image edit request timed out (40s limit exceeded).');
+          throw new Error('OpenRouter image edit request timed out (40s limit exceeded).', { cause: err });
         }
         throw err;
       }
