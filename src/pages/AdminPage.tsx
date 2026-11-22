@@ -424,7 +424,7 @@ function SecurityPanel() {
   const items = [
     { label: 'Row Level Security (RLS)', status: 'active', desc: 'All tables protected with RLS policies' },
     { label: 'Authentication', status: 'active', desc: 'PKCE OAuth flow + OTP + password hashing' },
-    { label: 'API Key Storage', status: 'active', desc: 'Keys stored locally, never transmitted to our servers' },
+    { label: 'API Key Storage', status: 'active', desc: 'Keys are stored locally in this browser and are sent directly to the selected provider when you make a request. AVNI does not intentionally store them on its application backend.' },
     { label: 'Input Sanitization', status: 'active', desc: 'XSS, prompt injection, and bot detection active' },
     { label: 'HTTPS Only', status: 'active', desc: 'All connections encrypted via TLS 1.3' },
     { label: 'Bot Detection', status: 'active', desc: 'User-agent filtering + honeypot fields' },

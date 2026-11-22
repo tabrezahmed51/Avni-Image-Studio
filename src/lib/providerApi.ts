@@ -70,15 +70,17 @@ function resolveChain(feature: AIFeature, state: AIIntegrationState): AIProvider
 function isRetryable(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   const msg = error.message.toLowerCase();
-  return msg.includes('timeout') || msg.includes('429') || msg.includes('rate limit') ||
-    msg.includes('503') || msg.includes('502') || msg.includes('504') || msg.includes('network');
+  return msg.includes('timeout') || msg.includes('timed out') || msg.includes('429') || msg.includes('rate limit') ||
+    msg.includes('503') || msg.includes('502') || msg.includes('504') || msg.includes('network') ||
+    msg.includes('402') || msg.includes('balance') || msg.includes('credit');
 }
 
 function isNonRetryable(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   const msg = error.message.toLowerCase();
   return msg.includes('invalid api key') || msg.includes('401') ||
-    msg.includes('invalid key') || msg.includes('no image');
+    msg.includes('invalid key') || msg.includes('no image') ||
+    msg.includes('403') || msg.includes('forbidden') || msg.includes('moderated');
 }
 
 // ─── Try Ollama compute provider first (if mode = local/ollama_cloud) ──

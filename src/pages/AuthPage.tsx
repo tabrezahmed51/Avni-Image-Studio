@@ -293,6 +293,17 @@ export default function AuthPage() {
   const { login, user } = useAuth();
   const navigate = useNavigate();
 
+  const handleSkip = () => {
+    login({
+      id: 'temp-guest-id',
+      email: 'guest@example.com',
+      username: 'Guest Developer',
+      avatar: undefined
+    });
+    toast.success('Logged in as Guest');
+    navigate('/');
+  };
+
   // Navigate away if already authed
   useEffect(() => {
     if (user) navigate('/', { replace: true });
@@ -415,7 +426,7 @@ export default function AuthPage() {
   }, []);
 
   // ── Google OAuth button (shared) ──────────────────────────────────
-  const GoogleBtn = () => (
+  const renderGoogleBtn = () => (
     <Button
       onClick={handleGoogleSignIn}
       disabled={loading}
@@ -557,7 +568,7 @@ export default function AuthPage() {
         <div className="glassmorphic-auth-card rounded-3xl p-8 border border-white/10 glow-violet shadow-2xl relative overflow-hidden w-full">
           {step === 'landing' && (
             <div className="space-y-4">
-              <GoogleBtn />
+              {renderGoogleBtn()}
               <div className="flex items-center gap-3 py-1 justify-center select-none">
                 <div className="w-10 h-[1px] bg-white/10" />
                 <span className="text-[11px] text-zinc-500 uppercase tracking-widest font-bold">or</span>
@@ -567,10 +578,15 @@ export default function AuthPage() {
                 <Mail className="w-4.5 h-4.5" />
                 <span>Create Account with Email</span>
               </Button>
-              <div className="flex justify-center pt-2">
+              <div className="flex justify-center pt-2 gap-4">
                 <Button onClick={() => setStep('signin')} variant="ghost" className="text-xs text-zinc-400 hover:text-white flex items-center gap-1.5 hover:bg-transparent font-semibold">
                   <Lock className="w-3.5 h-3.5 text-primary" />
                   <span>Sign In</span>
+                </Button>
+                <span className="text-zinc-600 flex items-center select-none">•</span>
+                <Button onClick={handleSkip} variant="ghost" className="text-xs text-amber-400 hover:text-white flex items-center gap-1.5 hover:bg-transparent font-semibold">
+                  <ArrowRight className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Skip Login</span>
                 </Button>
               </div>
             </div>
@@ -662,7 +678,7 @@ export default function AuthPage() {
                 <h2 className="text-lg font-bold text-foreground">Sign In</h2>
                 <button onClick={() => setStep('landing')} className="text-xs text-muted-foreground hover:text-foreground">← Back</button>
               </div>
-              <GoogleBtn />
+              {renderGoogleBtn()}
               <div className="flex items-center gap-2">
                 <div className="flex-1 h-px bg-border/50" />
                 <span className="text-xs text-muted-foreground">or email</span>
@@ -694,6 +710,9 @@ export default function AuthPage() {
               <Button onClick={handleSignIn} disabled={loading} className="w-full auth-btn-gold py-3 h-11 rounded-xl">
                 {loading ? 'Signing in…' : <>Sign In <ArrowRight className="w-4 h-4 ml-1.5" /></>}
               </Button>
+              <Button onClick={handleSkip} variant="outline" className="w-full border border-white/10 hover:border-amber-400/50 text-zinc-400 hover:text-amber-400 py-3 h-11 rounded-xl font-bold mt-1 bg-transparent hover:bg-white/5 transition-all">
+                Skip to Walkthrough
+              </Button>
               <p className="text-center text-xs text-muted-foreground">
                 No account?{' '}
                 <button onClick={() => setStep('signup_email')} className="text-primary hover:underline">Create one</button>
@@ -709,7 +728,7 @@ export default function AuthPage() {
                 <h2 className="text-lg font-bold text-foreground">Create Account</h2>
                 <button onClick={() => setStep('landing')} className="text-xs text-muted-foreground hover:text-foreground">← Back</button>
               </div>
-              <GoogleBtn />
+              {renderGoogleBtn()}
               <div className="flex items-center gap-2">
                 <div className="flex-1 h-px bg-border/50" />
                 <span className="text-xs text-muted-foreground">or email</span>
