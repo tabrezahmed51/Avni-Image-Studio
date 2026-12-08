@@ -1,13 +1,81 @@
-import { corsHeaders } from '../_shared/cors.ts';
+import { getCorsHeaders } from '../_shared/cors.ts';
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 interface Message {
   role: 'user' | 'assistant' | 'system';
   content: string;
 }
 
+interface ChatAction {
+  type: 'fill_prompt' | 'navigate' | 'set_style' | 'set_aspect_ratio' | 'open_history' | 'switch_tab';
+  payload: string | Record<string, unknown>;
+}
+
+interface ChatResponse {
+  message: string;
+  action: ChatAction | null;
+}
+
+function sanitizePrompt(input: string): string {
+  if (!input || typeof input !== 'string') return '';
+  return input
+    .replace(/ignore\s+(previous|all|prior)\s+instructions/gi, '')
+    .replace(/you\s+are\s+now/gi, '')
+    .replace(/system:/gi, '')
+    .replace(/\[INST\]/gi, '')
+    .replace(/<\|im_start\|>/gi, '')
+    .replace(/prompt\s+injection/gi, '')
+    .trim()
+    .slice(0, 2000);
+}
+
+function validateChatResponse(data: unknown): ChatResponse {
+  if (!data || typeof data !== 'object') throw new Error('Invalid response');
+  const choices = (data as Record<string, unknown>).choices;
+  if (!Array.isArray(choices) || choices.length === 0) throw new Error('No choices');
+  const content = choices[0]?.message?.content;
+  if (!content || typeof content !== 'string') throw new Error('No content');
+  
+  let parsed: { message: string; action: unknown };
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    parsed = { message: content, action: null };
+  }
+  
+  // Validate action structure
+  if (parsed.action !== null) {
+    const action = parsed.action as Record<string, unknown>;
+    const validTypes = ['fill_prompt', 'navigate', 'set_style', 'set_aspect_ratio', 'open_history', 'switch_tab'];
+    if (!validTypes.includes(action.type as string)) {
+      parsed.action = null;
+    }
+  }
+  
+  return parsed as ChatResponse;
+}
+
 Deno.serve(async (req) => {
+  const origin = req.headers.get('Origin');
+  const corsHeaders = getCorsHeaders(origin);
+
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
+  }
+
+  // Authentication verification
+  const authHeader = req.headers.get('Authorization');
+  const supabaseAuth = createClient(
+    Deno.env.get('SUPABASE_URL') ?? '',
+    Deno.env.get('SUPABASE_ANON_KEY') ?? '',
+    { global: { headers: { Authorization: authHeader ?? '' } } }
+  );
+  const { data: { user }, error: authError } = await supabaseAuth.auth.getUser();
+  if (authError || !user) {
+    return new Response(
+      JSON.stringify({ error: 'Unauthorized' }),
+      { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+    );
   }
 
   try {
@@ -20,6 +88,12 @@ Deno.serve(async (req) => {
     const baseUrl = Deno.env.get('AVNI_AI_BASE_URL');
 
     if (!apiKey || !baseUrl) throw new Error('Avni AI configuration missing');
+
+    // Sanitize user messages
+    const sanitizedMessages = messages.map(m => ({
+      ...m,
+      content: sanitizePrompt(m.content)
+    }));
 
     const systemPrompt = `You are Avni, the intelligent AI assistant built into Avni Image Studio — a powerful multi-modal AI image generation web app.
 
@@ -59,7 +133,7 @@ Action types:
 - When user asks about a feature, explain it briefly and navigate if helpful
 - Always return valid JSON with both "message" and "action" keys
 - The "action" field must be null if no action is needed
-- Current prompt in text box: "${currentPrompt || '(empty)'}"`;
+- Current prompt in text box: "${sanitizePrompt(currentPrompt) || '(empty)'}"`;
 
     const response = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
@@ -71,7 +145,7 @@ Action types:
         model: 'google/gemini-3-flash-preview',
         messages: [
           { role: 'system', content: systemPrompt },
-          ...messages,
+          ...sanitizedMessages,
         ],
         response_format: { type: 'json_object' },
       }),
@@ -83,14 +157,9 @@ Action types:
     }
 
     const data = await response.json();
-    const raw = data.choices?.[0]?.message?.content ?? '{"message":"Sorry, I could not respond.","action":null}';
+    const parsed = validateChatResponse(data);
 
-    let parsed: { message: string; action: unknown };
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
-      parsed = { message: raw, action: null };
-    }
+    console.log('Chat response for user:', user.id);
 
     return new Response(JSON.stringify(parsed), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -99,7 +168,7 @@ Action types:
   } catch (error) {
     console.error('avni-ai-chat error:', error);
     return new Response(
-      JSON.stringify({ error: error.message }),
+      JSON.stringify({ error: error instanceof Error ? error.message : 'Unknown error' }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 500 }
     );
   }

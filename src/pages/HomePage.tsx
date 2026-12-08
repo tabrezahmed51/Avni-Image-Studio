@@ -20,6 +20,7 @@ import HistorySidebar from '@/components/features/HistorySidebar';
 import LightboxModal, { type LightboxImage } from '@/components/features/LightboxModal';
 import BeforeAfterSlider from '@/components/features/BeforeAfterSlider';
 import AvniAIChat, { type AvniAction } from '@/components/features/AvniAIChat';
+import { sanitizeInput } from '@/lib/security';
 
 // ─── Constants ──────────────────────────────────────────────────────
 const GALLERY_PROMPTS = [
@@ -120,10 +121,10 @@ function GalleryCard({ item, onClick }: { item: GalleryItem; onClick: () => void
         </div>
       ) : (
         <>
-          <img src={item.imageUrl} alt={item.prompt} className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" />
+          <img src={item.imageUrl} alt={sanitizeInput(item.prompt)} className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" />
           {hovered && (
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent flex flex-col justify-end p-3">
-              <p className="text-white text-xs line-clamp-2 leading-relaxed">{item.prompt}</p>
+              <p className="text-white text-xs line-clamp-2 leading-relaxed">{sanitizeInput(item.prompt)}</p>
               <div className="flex gap-2 mt-1.5">
                 <button
                   onClick={(e) => { e.stopPropagation(); const a = document.createElement('a'); a.href = item.imageUrl; a.download = 'avni-studio.png'; a.click(); }}
@@ -239,8 +240,9 @@ function EditUploadZone({ onImageSelected }: { onImageSelected: (base64: string,
 
 // ─── Share Button ─────────────────────────────────────────────────────
 function ShareButton({ imageUrl, prompt, className = '' }: { imageUrl: string; prompt: string; className?: string }) {
+  const cleanPrompt = sanitizeInput(prompt);
   const handleShare = async () => {
-    const shareData = { title: 'Avni Image Studio', text: `AI-generated: "${prompt}"`, url: imageUrl };
+    const shareData = { title: 'Avni Image Studio', text: `AI-generated: "${cleanPrompt}"`, url: imageUrl };
     if (navigator.share && navigator.canShare?.(shareData)) {
       try { await navigator.share(shareData); toast.success('Shared!'); return; } catch (err) { if ((err as Error).name === 'AbortError') return; }
     }

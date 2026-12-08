@@ -15,6 +15,53 @@ function log(provider: string, ...args: unknown[]) {
   console.log(`${DEBUG_PREFIX} [${provider}]`, ...args);
 }
 
+// ─── Base URL Allowlist Validation ─────────────────────────────────────
+const ALLOWED_BASE_URLS: Record<AIProvider, string[]> = {
+  gemini: ['https://generativelanguage.googleapis.com'],
+  openrouter: ['https://openrouter.ai/api/v1'],
+  openai: ['https://api.openai.com/v1'],
+  grok: ['https://api.x.ai/v1'],
+  qwen: ['https://dashscope.aliyuncs.com/api/v1'],
+  huggingface: [], // User-provided, will validate HTTPS
+  comfyui: [], // User-provided local/cloud, will validate
+};
+
+function validateBaseUrl(provider: AIProvider, url: string): boolean {
+  const allowed = ALLOWED_BASE_URLS[provider] || [];
+  if (allowed.length === 0) {
+    // For user-provided endpoints, enforce HTTPS and basic URL validity
+    try {
+      const parsed = new URL(url);
+      return parsed.protocol === 'https:' || 
+             (parsed.protocol === 'http:' && parsed.hostname === 'localhost');
+    } catch {
+      return false;
+    }
+  }
+  return allowed.some(a => url.startsWith(a));
+}
+
+function getSafeBaseUrl(provider: AIProvider, config: ProviderConfig): string {
+  const configured = config.endpoints.baseUrl;
+  const defaults: Record<AIProvider, string> = {
+    gemini: 'https://generativelanguage.googleapis.com',
+    openrouter: 'https://openrouter.ai/api/v1',
+    openai: 'https://api.openai.com/v1',
+    grok: 'https://api.x.ai/v1',
+    qwen: 'https://dashscope.aliyuncs.com/api/v1',
+    huggingface: '',
+    comfyui: '',
+  };
+  
+  if (configured && validateBaseUrl(provider, configured)) {
+    return configured;
+  }
+  if (configured && !validateBaseUrl(provider, configured)) {
+    console.warn(`[ProviderClient] [${provider}] Blocked untrusted baseUrl: ${configured}. Using default.`);
+  }
+  return defaults[provider] || '';
+}
+
 // ─── Gemini Client ────────────────────────────────────────────────────
 function createGeminiClient(config: ProviderConfig): ProviderClient {
   const apiKey = config.auth.apiKey || import.meta.env.VITE_GEMINI_API_KEY || '';
@@ -138,7 +185,7 @@ function createGeminiClient(config: ProviderConfig): ProviderClient {
 // ─── OpenRouter Client ────────────────────────────────────────────────
 function createOpenRouterClient(config: ProviderConfig): ProviderClient {
   const apiKey = config.auth.apiKey ?? '';
-  const base = config.endpoints.baseUrl ?? 'https://openrouter.ai/api/v1';
+  const base = getSafeBaseUrl('openrouter', config);
 
   const headers = () => ({
     'Content-Type': 'application/json',
@@ -246,7 +293,7 @@ function createOpenRouterClient(config: ProviderConfig): ProviderClient {
 // ─── OpenAI Client ────────────────────────────────────────────────────
 function createOpenAIClient(config: ProviderConfig): ProviderClient {
   const apiKey = config.auth.apiKey ?? '';
-  const base = config.endpoints.baseUrl ?? 'https://api.openai.com/v1';
+  const base = getSafeBaseUrl('openai', config);
   const headers = () => ({
     'Content-Type': 'application/json',
     'Authorization': `Bearer ${apiKey}`,
@@ -315,7 +362,7 @@ function createOpenAIClient(config: ProviderConfig): ProviderClient {
 // ─── Grok Client ──────────────────────────────────────────────────────
 function createGrokClient(config: ProviderConfig): ProviderClient {
   const apiKey = config.auth.apiKey ?? '';
-  const base = config.endpoints.baseUrl ?? 'https://api.x.ai/v1';
+  const base = getSafeBaseUrl('grok', config);
   const headers = () => ({ 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` });
 
   return {
@@ -348,7 +395,7 @@ function createGrokClient(config: ProviderConfig): ProviderClient {
 // ─── Qwen Client ──────────────────────────────────────────────────────
 function createQwenClient(config: ProviderConfig): ProviderClient {
   const apiKey = config.auth.apiKey ?? '';
-  const base = 'https://dashscope.aliyuncs.com/api/v1';
+  const base = getSafeBaseUrl('qwen', config);
   const headers = () => ({ 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` });
 
   return {
@@ -393,7 +440,7 @@ function createQwenClient(config: ProviderConfig): ProviderClient {
 // ─── Hugging Face Client ──────────────────────────────────────────────
 function createHuggingFaceClient(config: ProviderConfig): ProviderClient {
   const apiKey = config.auth.apiKey ?? '';
-  const endpoint = config.endpoints.baseUrl ?? '';
+  const endpoint = getSafeBaseUrl('huggingface', config);
 
   return {
     async testConnection() {
@@ -437,7 +484,7 @@ function createHuggingFaceClient(config: ProviderConfig): ProviderClient {
 
 // ─── ComfyUI Client ───────────────────────────────────────────────────
 function createComfyUIClient(config: ProviderConfig): ProviderClient {
-  const base = config.endpoints.baseUrl ?? '';
+  const base = getSafeBaseUrl('comfyui', config);
 
   return {
     async testConnection() {

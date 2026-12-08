@@ -2,22 +2,20 @@
  * Security utilities — bot protection, rate limiting, input sanitization.
  */
 
+import DOMPurify from 'dompurify';
+
 // ── XSS sanitizer (client-side) ───────────────────────────────────────
 export function sanitizeInput(input: string): string {
-  let sanitized = input;
-  let previous: string;
-  do {
-    previous = sanitized;
-    sanitized = sanitized
-      .replace(/[<>]/g, '')                          // Strip < >
-      .replace(/javascript:/gi, '')                  // Block javascript: protocol
-      .replace(/=/g, '')                             // Remove attribute assignment operator
-      .replace(/data:(?!image\/)/gi, '');            // Block non-image data URIs
-  } while (sanitized !== previous);
-
-  return sanitized
-    .trim()
-    .slice(0, 2000);                                 // Hard limit
+  if (!input || typeof input !== 'string') return '';
+  
+  const clean = DOMPurify.sanitize(input, {
+    FORBID_TAGS: ['script', 'iframe', 'img', 'svg', 'math', 'object', 'embed', 'form', 'input', 'button'],
+    FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus', 'onblur', 'onchange', 'onsubmit', 'on*'],
+    KEEP_CONTENT: false,
+    ALLOW_DATA_ATTR: false,
+  });
+  
+  return clean.trim().slice(0, 2000);
 }
 
 // ── Rate limiter (in-memory, per key) ────────────────────────────────
