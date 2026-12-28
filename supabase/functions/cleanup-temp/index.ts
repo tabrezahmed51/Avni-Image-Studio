@@ -1,14 +1,26 @@
-import cors from '../_shared/cors.ts';
+import { getCorsHeaders } from '../_shared/cors.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { corsHeaders } from '../_shared/cors.ts';
 
 /**
  * cleanup-temp — Deletes images in the temp_generations/ folder older than 24 hours.
- * Intended to run as a scheduled cron job or be called manually.
+ * Intended to run as a scheduled cron job or be called manually with valid cron secret.
  */
 Deno.serve(async (req) => {
+  const origin = req.headers.get('Origin');
+  const corsHeaders = getCorsHeaders(origin);
+
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
+  }
+
+  // Cron secret verification for scheduled jobs
+  const cronSecret = req.headers.get('x-cron-secret');
+  const expectedSecret = Deno.env.get('CRON_SECRET');
+  if (!expectedSecret || cronSecret !== expectedSecret) {
+    return new Response(
+      JSON.stringify({ error: 'Unauthorized: invalid cron secret' }),
+      { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+    );
   }
 
   try {
@@ -54,7 +66,7 @@ Deno.serve(async (req) => {
     });
   } catch (error) {
     console.error('[cleanup-temp] Error:', error);
-    return new Response(JSON.stringify({ error: error.message }), {
+    return new Response(JSON.stringify({ error: error instanceof Error ? error.message : 'Unknown error' }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       status: 500,
     });

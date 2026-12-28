@@ -70,32 +70,49 @@ const ChartStyle = ({ id, config }: { id: string; config: ChartConfig }) => {
     ([_, config]) => config.theme || config.color
   )
 
+  // Validate colors are safe CSS color values
+  const isValidColor = (color: string): boolean => {
+    return /^(#[0-9a-fA-F]{3,8}|rgb\(|hsl\(|[a-zA-Z]+$)/.test(color.trim());
+  };
+
+  // Build CSS custom properties for each theme
+  const lightVars = colorConfig
+    .map(([key, itemConfig]) => {
+      const color = itemConfig.theme?.light || itemConfig.color;
+      if (color && isValidColor(color)) return `--color-${key}: ${color};`;
+      return null;
+    })
+    .filter(Boolean)
+    .join(' ');
+
+  const darkVars = colorConfig
+    .map(([key, itemConfig]) => {
+      const color = itemConfig.theme?.dark || itemConfig.color;
+      if (color && isValidColor(color)) return `--color-${key}: ${color};`;
+      return null;
+    })
+    .filter(Boolean)
+    .join(' ');
+
+  // Create style content as a string (validated, no user input)
+  const styleContent = `
+    [data-chart="${id}"] { ${lightVars} }
+    .dark [data-chart="${id}"] { ${darkVars} }
+  `.trim();
+
+  // Use a ref to safely set textContent after mount (no dangerouslySetInnerHTML)
+  const styleRef = React.useRef<HTMLStyleElement>(null);
+  React.useLayoutEffect(() => {
+    if (styleRef.current) {
+      styleRef.current.textContent = styleContent;
+    }
+  }, [styleContent, id]);
+
   if (!colorConfig.length) {
-    return null
+    return null;
   }
 
-  return (
-    <style
-      dangerouslySetInnerHTML={{
-        __html: Object.entries(THEMES)
-          .map(
-            ([theme, prefix]) => `
-${prefix} [data-chart=${id}] {
-${colorConfig
-  .map(([key, itemConfig]) => {
-    const color =
-      itemConfig.theme?.[theme as keyof typeof itemConfig.theme] ||
-      itemConfig.color
-    return color ? `  --color-${key}: ${color};` : null
-  })
-  .join("\n")}
-}
-`
-          )
-          .join("\n"),
-      }}
-    />
-  )
+  return <style ref={styleRef} data-chart-style={id} />;
 }
 
 const ChartTooltip = RechartsPrimitive.Tooltip
