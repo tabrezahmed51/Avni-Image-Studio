@@ -69,7 +69,8 @@ function AnalyticsPanel() {
   // Aggregate by provider
   const byProvider = logs.reduce<Record<string, { success: number; fail: number }>>((acc, l) => {
     if (!acc[l.provider]) acc[l.provider] = { success: 0, fail: 0 };
-    l.success ? acc[l.provider].success++ : acc[l.provider].fail++;
+    if (l.success) acc[l.provider].success++;
+    else acc[l.provider].fail++;
     return acc;
   }, {});
 
@@ -201,7 +202,21 @@ function ModerationPanel({ isSuperAdmin }: { isSuperAdmin: boolean }) {
     setLoading(false);
   }, []);
 
-  useEffect(() => { fetchPending(); }, [fetchPending]);
+  useEffect(() => {
+    let cancelled = false;
+    supabase
+      .from('public_gallery')
+      .select('id, image_url, prompt, style, published_at')
+      .eq('is_approved', false)
+      .order('published_at', { ascending: true })
+      .limit(50)
+      .then(({ data }) => {
+        if (cancelled) return;
+        setPending((data as PendingImage[]) ?? []);
+        setLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, []);
 
   const handleApprove = async (id: string) => {
     setProcessing(p => ({ ...p, [id]: true }));

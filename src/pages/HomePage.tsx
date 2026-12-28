@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
   Sparkles, ImageIcon, Wand2, Layers, Zap, Globe,
@@ -144,19 +144,16 @@ function GalleryCard({ item, onClick }: { item: GalleryItem; onClick: () => void
 
 // ─── Tag builder ──────────────────────────────────────────────────────
 function PromptTagBuilder({ prompt, onAppend }: { prompt: string; onAppend: (tag: string) => void }) {
-  const [activeTags, setActiveTags] = useState<Set<string>>(new Set());
-  const toggle = (tag: string) => {
-    const next = new Set(activeTags);
-    if (next.has(tag)) { next.delete(tag); onAppend(`__remove__${tag}`); }
-    else { next.add(tag); onAppend(tag); }
-    setActiveTags(next);
-  };
-  useEffect(() => {
+  const activeTags = useMemo(() => {
     const lower = prompt.toLowerCase();
     const next = new Set<string>();
     TAG_GROUPS.forEach(g => g.tags.forEach(t => { if (lower.includes(t.toLowerCase())) next.add(t); }));
-    setActiveTags(next);
+    return next;
   }, [prompt]);
+  const toggle = (tag: string) => {
+    if (activeTags.has(tag)) onAppend(`__remove__${tag}`);
+    else onAppend(tag);
+  };
   return (
     <div className="space-y-2">
       {TAG_GROUPS.map((group) => (
@@ -384,8 +381,10 @@ export default function HomePage() {
   const [editGenerating, setEditGenerating] = useState(false);
 
   // Gallery
-  const [gallery, setGallery] = useState<GalleryItem[]>([]);
-  const [galleryLoaded, setGalleryLoaded] = useState(false);
+  const [gallery, setGallery] = useState<GalleryItem[]>(() =>
+    GALLERY_PROMPTS.map(p => ({ id: crypto.randomUUID(), imageUrl: '', prompt: p.prompt, loading: true }))
+  );
+  const galleryLoadedRef = useRef(false);
   const [zipProgress, setZipProgress] = useState<{ packed: number; total: number } | null>(null);
 
   // Lightbox
@@ -434,10 +433,9 @@ export default function HomePage() {
 
   // ─ Gallery seeding
   useEffect(() => {
-    if (galleryLoaded) return;
-    setGalleryLoaded(true);
-    const items: GalleryItem[] = GALLERY_PROMPTS.map(p => ({ id: crypto.randomUUID(), imageUrl: '', prompt: p.prompt, loading: true }));
-    setGallery(items);
+    if (galleryLoadedRef.current) return;
+    galleryLoadedRef.current = true;
+    const items = gallery;
     const genBatch = async (batch: typeof items, offset: number) => {
       await Promise.all(batch.map(async (item, i) => {
         const seed = GALLERY_PROMPTS[offset + i];
@@ -450,7 +448,7 @@ export default function HomePage() {
       }));
     };
     genBatch(items.slice(0, 3), 0).then(() => genBatch(items.slice(3), 3));
-  }, [galleryLoaded]);
+  }, [gallery]);
 
   // ─ Generate
   const handleGenerate = async () => {

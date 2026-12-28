@@ -21,7 +21,7 @@ export function resolveProviderChain(req: AIRouteRequest, state: AIIntegrationSt
   }
 
   // 3. Global fallback chain based on feature
-  let globalChain: AIProvider[] = [];
+  let globalChain: AIProvider[];
   if (req.feature === 'chat') {
     globalChain = [state.globalDefaults.chatDefault];
   } else if (['text_to_image', 'inspire', 'prompt_enhance'].includes(req.feature)) {
