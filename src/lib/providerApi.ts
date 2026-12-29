@@ -247,6 +247,97 @@ export async function getInspirePromptsViaProvider(
   return null;
 }
 
+// ─── Enhance prompt ──────────────────────────────────────────────────
+export async function enhancePromptViaProvider(
+  prompt: string,
+): Promise<{ prompt: string; provider: AIProvider } | null> {
+  const clean = prompt.trim();
+  if (!clean) return null;
+
+  const systemMsg =
+    'You are an expert AI image prompt engineer. Expand and enrich the user prompt with vivid visual details, lighting, composition, and texture keywords while preserving the original subject. Output ONLY the enhanced prompt string (no quotes, no markdown, no explanation).';
+
+  const result = await routeToExternalProvider('prompt_enhance', async (provider, state) => {
+    const config = state.providers[provider];
+    const client = providerClientFactory(provider, config);
+    if (!client.chat) throw new Error(`${provider} has no chat implementation`);
+    return client.chat({ feature: 'prompt_enhance', prompt: `${systemMsg}\n\nOriginal prompt: ${clean}` });
+  });
+
+  if (result?.text) {
+    return { prompt: result.text.trim().replace(/^["']|["']$/g, ''), provider: result.provider };
+  }
+  return null;
+}
+
+// ─── Describe image (Vision Image-to-Prompt) ─────────────────────────
+export async function describeImageViaProvider(
+  imageBase64: string,
+): Promise<{ prompt: string; provider: AIProvider } | null> {
+  const state = getAIIntegrationState();
+  const openrouterCfg = state.providers.openrouter;
+  if (openrouterCfg?.settings.enabled && openrouterCfg.auth.apiKey) {
+    try {
+      const base = openrouterCfg.endpoints?.baseUrl || 'https://openrouter.ai/api/v1';
+      const res = await fetch(`${base}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${openrouterCfg.auth.apiKey}`,
+          'HTTP-Referer': typeof window !== 'undefined' ? window.location.origin : 'https://avni-image-studio.vercel.app',
+          'X-Title': 'Avni Image Studio',
+        },
+        body: JSON.stringify({
+          model: 'google/gemini-2.5-flash',
+          messages: [{
+            role: 'user',
+            content: [
+              { type: 'image_url', image_url: { url: imageBase64 } },
+              { type: 'text', text: 'Describe this image as a concise, high-detail AI image generation prompt (subject, style, lighting, mood, colors). Output ONLY the prompt string.' },
+            ],
+          }],
+        }),
+        signal: AbortSignal.timeout(30000),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const text = data.choices?.[0]?.message?.content?.trim();
+        if (text) return { prompt: text, provider: 'openrouter' };
+      }
+    } catch { /* fall through to Gemini */ }
+  }
+
+  const geminiKey = state.providers.gemini?.auth.apiKey || import.meta.env.VITE_GEMINI_API_KEY;
+  if (geminiKey) {
+    const match = imageBase64.match(/data:([^;]+);base64,/);
+    const mimeType = match ? match[1] : 'image/png';
+    const rawData = imageBase64.includes(';base64,') ? imageBase64.split(';base64,')[1] : imageBase64;
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{
+            parts: [
+              { text: 'Describe this image as a concise, high-detail AI image generation prompt (subject, style, lighting, mood, colors). Output ONLY the prompt string.' },
+              { inlineData: { mimeType, data: rawData } },
+            ],
+          }],
+        }),
+        signal: AbortSignal.timeout(30000),
+      }
+    );
+    if (res.ok) {
+      const data = await res.json();
+      const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+      if (text) return { prompt: text, provider: 'gemini' };
+    }
+  }
+
+  return null;
+}
+
 // ─── Check if any external provider is configured ────────────────────
 export function hasConfiguredExternalProvider(feature: AIFeature): boolean {
   const state = getAIIntegrationState();
