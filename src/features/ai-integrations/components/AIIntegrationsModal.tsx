@@ -11,7 +11,7 @@ import FeatureFallbackEditor from './FeatureFallbackEditor';
 import FeatureDefaultSelector from './FeatureDefaultSelector';
 import AdvancedSettingsPanel from './AdvancedSettingsPanel';
 import ProviderStatusBadge from './ProviderStatusBadge';
-import { PROVIDER_ICONS } from '../services/providerRegistry';
+import { PROVIDER_ICONS, ALL_PROVIDER_IDS } from '../services/providerRegistry';
 
 type SettingsTab = 'general' | 'integrations' | 'fallbacks' | 'advanced';
 
@@ -26,8 +26,6 @@ const TABS: { id: SettingsTab; label: string; icon: React.ElementType }[] = [
   { id: 'fallbacks', label: 'Defaults & Fallbacks', icon: Layers },
   { id: 'advanced', label: 'Advanced', icon: SlidersHorizontal },
 ];
-
-const ALL_PROVIDERS: AIProvider[] = ['openrouter', 'openai', 'gemini', 'huggingface', 'grok', 'qwen', 'comfyui'];
 
 const CONTROL_MODES: { value: StudioControlMode; label: string; desc: string; color: string; icon: React.ElementType }[] = [
   {
@@ -91,7 +89,7 @@ export default function AIIntegrationsModal({ open, onClose }: AIIntegrationsMod
   if (!open) return null;
 
   // ── GENERAL TAB ──────────────────────────────────────────────────────
-  const GeneralTab = () => (
+  const renderGeneralTab = () => (
     <div className="space-y-5">
       {/* Studio Control Mode */}
       <div>
@@ -124,7 +122,7 @@ export default function AIIntegrationsModal({ open, onClose }: AIIntegrationsMod
         <h3 className="text-sm font-semibold text-foreground mb-1">Provider Overview</h3>
         <p className="text-xs text-muted-foreground mb-3">Click a row to configure your active AI providers.</p>
         <div className="space-y-1.5">
-          {ALL_PROVIDERS.map(p => {
+          {ALL_PROVIDER_IDS.map(p => {
             const config = state.providers[p];
             return (
               <button
@@ -161,7 +159,7 @@ export default function AIIntegrationsModal({ open, onClose }: AIIntegrationsMod
   );
 
   // ── INTEGRATIONS TAB ─────────────────────────────────────────────────
-  const IntegrationsTab = () => (
+  const renderIntegrationsTab = () => (
     <div className="flex gap-4 min-h-0">
       <AIProviderTabs active={activeProvider} onChange={setActiveProvider} />
       <div className="flex-1 min-w-0 overflow-y-auto">
@@ -188,7 +186,7 @@ export default function AIIntegrationsModal({ open, onClose }: AIIntegrationsMod
   );
 
   // ── FALLBACKS TAB ────────────────────────────────────────────────────
-  const FallbacksTab = () => (
+  const renderFallbacksTab = () => (
     <div className="space-y-6">
       <FeatureDefaultSelector
         activeBotProvider={state.activeBotProvider}
@@ -209,7 +207,7 @@ export default function AIIntegrationsModal({ open, onClose }: AIIntegrationsMod
   );
 
   // ── ADVANCED TAB ─────────────────────────────────────────────────────
-  const AdvancedTab = () => (
+  const renderAdvancedTab = () => (
     <div className="space-y-4">
       <div>
         <h3 className="text-sm font-semibold text-foreground mb-1">Advanced Settings</h3>
@@ -298,10 +296,10 @@ export default function AIIntegrationsModal({ open, onClose }: AIIntegrationsMod
 
         {/* Tab body */}
         <div className="flex-1 overflow-y-auto px-5 py-4 min-h-0">
-          {activeTab === 'general' && <GeneralTab />}
-          {activeTab === 'integrations' && <IntegrationsTab />}
-          {activeTab === 'fallbacks' && <FallbacksTab />}
-          {activeTab === 'advanced' && <AdvancedTab />}
+          {activeTab === 'general' && renderGeneralTab()}
+          {activeTab === 'integrations' && renderIntegrationsTab()}
+          {activeTab === 'fallbacks' && renderFallbacksTab()}
+          {activeTab === 'advanced' && renderAdvancedTab()}
         </div>
 
         {/* Footer */}

@@ -26,8 +26,6 @@ export default function StartupOverlay({ onClose }: StartupOverlayProps) {
 
   // 1. Progress bar simulation
   useEffect(() => {
-    let timer: NodeJS.Timeout;
-    
     const startProgress = () => {
       const startTime = Date.now();
       const duration = 2800; // 2.8 seconds total startup simulation
@@ -61,7 +59,7 @@ export default function StartupOverlay({ onClose }: StartupOverlayProps) {
       requestAnimationFrame(update);
     };
 
-    timer = setTimeout(startProgress, 300);
+    const timer = setTimeout(startProgress, 300);
 
     return () => clearTimeout(timer);
   }, []);

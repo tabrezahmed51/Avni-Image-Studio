@@ -293,6 +293,17 @@ export default function AuthPage() {
   const { login, user } = useAuth();
   const navigate = useNavigate();
 
+  const handleSkip = () => {
+    login({
+      id: 'temp-guest-id',
+      email: 'guest@example.com',
+      username: 'Guest Developer',
+      avatar: undefined
+    });
+    toast.success('Entered Studio in Guest Walkthrough mode');
+    navigate('/');
+  };
+
   // Navigate away if already authed
   useEffect(() => {
     if (user) navigate('/', { replace: true });
@@ -301,6 +312,7 @@ export default function AuthPage() {
   // Listen for OAuth popup message
   useEffect(() => {
     const handler = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
       if (event.data?.type !== 'OAUTH_CODE' || typeof event.data.code !== 'string') return;
       exchangeOAuthCodeOnce(event.data.code);
     };
@@ -415,7 +427,7 @@ export default function AuthPage() {
   }, []);
 
   // ── Google OAuth button (shared) ──────────────────────────────────
-  const GoogleBtn = () => (
+  const renderGoogleBtn = () => (
     <Button
       onClick={handleGoogleSignIn}
       disabled={loading}
@@ -509,6 +521,16 @@ export default function AuthPage() {
       <div className="fixed inset-0 bg-gradient-to-t from-[#07070a] via-[#07070a]/30 to-[#07070a]/85 z-0 pointer-events-none" />
       <GlitterParticles />
 
+      {/* Always-visible top-right Skip button for UI walkthrough */}
+      <button
+        type="button"
+        onClick={handleSkip}
+        className="fixed top-4 right-4 z-30 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 text-amber-300 text-xs font-bold backdrop-blur-md transition-all shadow-lg"
+      >
+        <span>Skip Login</span>
+        <ArrowRight className="w-3.5 h-3.5" />
+      </button>
+
       <div className="w-full max-w-md relative z-10 flex flex-col items-center">
         <div className="text-center mb-6 w-full select-none flex flex-col items-center">
           <h1 className="chromium-gold-text text-5xl sm:text-6xl font-extrabold tracking-[0.25em] text-center leading-none">
@@ -557,7 +579,7 @@ export default function AuthPage() {
         <div className="glassmorphic-auth-card rounded-3xl p-8 border border-white/10 glow-violet shadow-2xl relative overflow-hidden w-full">
           {step === 'landing' && (
             <div className="space-y-4">
-              <GoogleBtn />
+              {renderGoogleBtn()}
               <div className="flex items-center gap-3 py-1 justify-center select-none">
                 <div className="w-10 h-[1px] bg-white/10" />
                 <span className="text-[11px] text-zinc-500 uppercase tracking-widest font-bold">or</span>
@@ -567,7 +589,11 @@ export default function AuthPage() {
                 <Mail className="w-4.5 h-4.5" />
                 <span>Create Account with Email</span>
               </Button>
-              <div className="flex justify-center pt-2">
+              <Button onClick={handleSkip} variant="outline" className="w-full border border-amber-400/40 hover:border-amber-400 text-amber-300 hover:text-white py-3 h-11 rounded-xl font-bold bg-amber-500/10 hover:bg-amber-500/20 transition-all flex items-center justify-center gap-2">
+                <ArrowRight className="w-4 h-4" />
+                <span>Skip Login (Guest Walkthrough)</span>
+              </Button>
+              <div className="flex justify-center pt-1">
                 <Button onClick={() => setStep('signin')} variant="ghost" className="text-xs text-zinc-400 hover:text-white flex items-center gap-1.5 hover:bg-transparent font-semibold">
                   <Lock className="w-3.5 h-3.5 text-primary" />
                   <span>Sign In</span>
@@ -662,7 +688,7 @@ export default function AuthPage() {
                 <h2 className="text-lg font-bold text-foreground">Sign In</h2>
                 <button onClick={() => setStep('landing')} className="text-xs text-muted-foreground hover:text-foreground">← Back</button>
               </div>
-              <GoogleBtn />
+              {renderGoogleBtn()}
               <div className="flex items-center gap-2">
                 <div className="flex-1 h-px bg-border/50" />
                 <span className="text-xs text-muted-foreground">or email</span>
@@ -694,6 +720,9 @@ export default function AuthPage() {
               <Button onClick={handleSignIn} disabled={loading} className="w-full auth-btn-gold py-3 h-11 rounded-xl">
                 {loading ? 'Signing in…' : <>Sign In <ArrowRight className="w-4 h-4 ml-1.5" /></>}
               </Button>
+              <Button onClick={handleSkip} variant="outline" className="w-full border border-white/10 hover:border-amber-400/50 text-zinc-400 hover:text-amber-400 py-3 h-11 rounded-xl font-bold mt-1 bg-transparent hover:bg-white/5 transition-all">
+                Skip to Walkthrough
+              </Button>
               <p className="text-center text-xs text-muted-foreground">
                 No account?{' '}
                 <button onClick={() => setStep('signup_email')} className="text-primary hover:underline">Create one</button>
@@ -709,7 +738,7 @@ export default function AuthPage() {
                 <h2 className="text-lg font-bold text-foreground">Create Account</h2>
                 <button onClick={() => setStep('landing')} className="text-xs text-muted-foreground hover:text-foreground">← Back</button>
               </div>
-              <GoogleBtn />
+              {renderGoogleBtn()}
               <div className="flex items-center gap-2">
                 <div className="flex-1 h-px bg-border/50" />
                 <span className="text-xs text-muted-foreground">or email</span>
@@ -726,6 +755,10 @@ export default function AuthPage() {
               </div>
               <Button onClick={handleSendOtp} disabled={loading} className="w-full auth-btn-gold py-3 h-11 rounded-xl">
                 {loading ? 'Sending OTP…' : <><Mail className="w-4 h-4 mr-2" />Send Verification Code</>}
+              </Button>
+              <Button onClick={handleSkip} variant="outline" className="w-full border border-amber-400/40 hover:border-amber-400 text-amber-300 hover:text-white py-3 h-11 rounded-xl font-bold bg-amber-500/10 hover:bg-amber-500/20 transition-all flex items-center justify-center gap-2">
+                <ArrowRight className="w-4 h-4" />
+                <span>Skip to Walkthrough</span>
               </Button>
               <p className="text-center text-xs text-muted-foreground">
                 Already have an account?{' '}
