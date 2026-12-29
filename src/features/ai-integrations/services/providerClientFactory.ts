@@ -5,7 +5,7 @@
  */
 
 import type {
-  AIProvider, ProviderConfig, ProviderClient,
+  AIProvider, AIFeature, ProviderConfig, ProviderClient,
   AIRouteRequest, AIRouteResponse, ModelOption,
 } from '../types/aiIntegration.types';
 
@@ -22,8 +22,17 @@ const ALLOWED_BASE_URLS: Record<AIProvider, string[]> = {
   openai: ['https://api.openai.com/v1'],
   grok: ['https://api.x.ai/v1'],
   qwen: ['https://dashscope.aliyuncs.com/api/v1'],
-  huggingface: [], // User-provided, will validate HTTPS
+  huggingface: ['https://api.huggingface.co/v1', 'https://api-inference.huggingface.co'],
   comfyui: [], // User-provided local/cloud, will validate
+  nvidia: ['https://integrate.api.nvidia.com/v1', 'https://build.nvidia.com'],
+  cheaperinference: ['https://api.cheaperinference.com/v1'],
+  anthropic: ['https://api.anthropic.com/v1', 'https://api.claude.ai/v1'],
+  mistral: ['https://api.mistral.ai/v1'],
+  deepseek: ['https://api.deepseek.com/v1'],
+  gpt4all: ['https://api.gpt4all.ai/v1'],
+  stability: ['https://api.stability.ai/v1'],
+  suno: ['https://api.suno.com/v1'],
+  ollama: ['https://api.ollama.com/v1'],
 };
 
 function validateBaseUrl(provider: AIProvider, url: string): boolean {
@@ -32,7 +41,7 @@ function validateBaseUrl(provider: AIProvider, url: string): boolean {
     // For user-provided endpoints, enforce HTTPS and basic URL validity
     try {
       const parsed = new URL(url);
-      return parsed.protocol === 'https:' || 
+      return parsed.protocol === 'https:' ||
              (parsed.protocol === 'http:' && parsed.hostname === 'localhost');
     } catch {
       return false;
@@ -49,8 +58,17 @@ function getSafeBaseUrl(provider: AIProvider, config: ProviderConfig): string {
     openai: 'https://api.openai.com/v1',
     grok: 'https://api.x.ai/v1',
     qwen: 'https://dashscope.aliyuncs.com/api/v1',
-    huggingface: '',
+    huggingface: 'https://api.huggingface.co/v1',
     comfyui: '',
+    nvidia: 'https://integrate.api.nvidia.com/v1',
+    cheaperinference: 'https://api.cheaperinference.com/v1',
+    anthropic: 'https://api.anthropic.com/v1',
+    mistral: 'https://api.mistral.ai/v1',
+    deepseek: 'https://api.deepseek.com/v1',
+    gpt4all: 'https://api.gpt4all.ai/v1',
+    stability: 'https://api.stability.ai/v1',
+    suno: 'https://api.suno.com/v1',
+    ollama: 'https://api.ollama.com/v1',
   };
   
   if (configured && validateBaseUrl(provider, configured)) {
@@ -183,6 +201,33 @@ function createGeminiClient(config: ProviderConfig): ProviderClient {
 }
 
 // ─── OpenRouter Client ────────────────────────────────────────────────
+async function handleOpenRouterError(res: Response, prefix: string): Promise<never> {
+  const status = res.status;
+  let message = '';
+  try {
+    const errJson = await res.json();
+    message = errJson?.error?.message || errJson?.message || '';
+  } catch {
+    // Ignore JSON parsing failure
+  }
+
+  if (status === 401) {
+    throw new Error(`${prefix}: Invalid OpenRouter API Key (401).`);
+  }
+  if (status === 402) {
+    throw new Error(`${prefix}: Insufficient OpenRouter credits or balance (402).`);
+  }
+  if (status === 403) {
+    throw new Error(`${prefix}: Request forbidden or flagged by content moderation filters (403).`);
+  }
+  if (status === 429) {
+    throw new Error(`${prefix}: OpenRouter rate limit reached (429). Please wait and try again.`);
+  }
+
+  const detail = message ? ` - ${message}` : '';
+  throw new Error(`${prefix} failed (HTTP ${status})${detail}`);
+}
+
 function createOpenRouterClient(config: ProviderConfig): ProviderClient {
   const apiKey = config.auth.apiKey ?? '';
   const base = getSafeBaseUrl('openrouter', config);
@@ -215,77 +260,180 @@ function createOpenRouterClient(config: ProviderConfig): ProviderClient {
       }
     },
 
-    async chat(req: AIRouteRequest): Promise<AIRouteResponse> {
-      const model = config.settings.preferredModelByFeature['chat'] ?? 'google/gemini-3-flash-preview';
-      log('openrouter', 'Chat model:', model);
-      const res = await fetch(`${base}/chat/completions`, {
-        method: 'POST',
-        headers: headers(),
-        body: JSON.stringify({
-          model,
-          messages: [{ role: 'user', content: req.prompt }],
-        }),
-        signal: AbortSignal.timeout(30000),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(`OpenRouter chat error: ${err?.error?.message ?? res.status}`);
+    async listModels(): Promise<ModelOption[]> {
+      if (!apiKey) return config.models ?? [];
+      try {
+        const res = await fetch(`${base}/models`, {
+          headers: headers(),
+          signal: AbortSignal.timeout(12000),
+        });
+        if (!res.ok) return config.models ?? [];
+        const json = await res.json();
+        const rows = Array.isArray(json?.data) ? json.data : [];
+        if (!rows.length) return config.models ?? [];
+
+        const mapped: ModelOption[] = rows.map((m: {
+          id: string;
+          name?: string;
+          architecture?: { input_modalities?: string[]; output_modalities?: string[] };
+          pricing?: { prompt?: string; image?: string };
+        }) => {
+          const outMods = m.architecture?.output_modalities ?? [];
+          const inMods = m.architecture?.input_modalities ?? [];
+          const isImageOut = outMods.includes('image') || /image|flux|dall-e|sdxl|imagen/i.test(m.id);
+          const isImageIn = inMods.includes('image');
+          const features: AIFeature[] = isImageOut
+            ? (isImageIn ? ['text_to_image', 'image_edit', 'image_to_image'] : ['text_to_image'])
+            : ['chat', 'prompt_enhance', 'inspire'];
+
+          let priceLabel: string | undefined;
+          const imgPrice = Number(m.pricing?.image ?? 0);
+          const promptPerTok = Number(m.pricing?.prompt ?? 0);
+          if (imgPrice > 0) {
+            priceLabel = `$${imgPrice.toFixed(3)} / img`;
+          } else if (promptPerTok === 0 && m.pricing?.prompt !== undefined) {
+            priceLabel = 'Free';
+          } else if (promptPerTok > 0) {
+            priceLabel = `$${(promptPerTok * 1_000_000).toFixed(2)} / 1M tok`;
+          }
+
+          return {
+            id: m.id,
+            label: m.name || m.id,
+            feature: features,
+            price: priceLabel,
+            supportsImageInput: isImageIn,
+            supportsImageOutput: isImageOut,
+            supportsStreaming: !isImageOut,
+          };
+        });
+
+        // Merge with curated defaults so default flags remain intact
+        const byId = new Map<string, ModelOption>();
+        for (const preset of config.models ?? []) byId.set(preset.id, preset);
+        for (const live of mapped) {
+          const existing = byId.get(live.id);
+          byId.set(live.id, existing ? { ...live, isDefault: existing.isDefault, feature: Array.from(new Set([...existing.feature, ...live.feature])) } : live);
+        }
+        return Array.from(byId.values());
+      } catch {
+        return config.models ?? [];
       }
-      const data = await res.json();
-      const text = data.choices?.[0]?.message?.content ?? '';
-      return { provider: 'openrouter', model, output: text, text, usedFallback: false };
+    },
+
+    async chat(req: AIRouteRequest): Promise<AIRouteResponse> {
+      const preferred = config.settings.preferredModelByFeature['chat'] ?? 'google/gemini-3-flash-preview';
+      const compatible = (config.models ?? [])
+        .filter(m => m.feature.includes('chat'))
+        .map(m => m.id);
+      const fallbackModels = Array.from(new Set([preferred, ...compatible])).slice(0, 2);
+
+      log('openrouter', 'Chat fallback models:', fallbackModels);
+      try {
+        const res = await fetch(`${base}/chat/completions`, {
+          method: 'POST',
+          headers: headers(),
+          body: JSON.stringify({
+            models: fallbackModels,
+            messages: [{ role: 'user', content: req.prompt }],
+            provider: { allow_fallbacks: true, require_parameters: true },
+          }),
+          signal: AbortSignal.timeout(40000),
+        });
+        if (!res.ok) {
+          await handleOpenRouterError(res, 'OpenRouter chat');
+        }
+        const data = await res.json();
+        const text = data.choices?.[0]?.message?.content ?? '';
+        const actualModel = data.model || preferred;
+        const usedFallback = actualModel !== preferred;
+        return { provider: 'openrouter', model: actualModel, output: text, text, usedFallback };
+      } catch (err) {
+        if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+          throw new Error('OpenRouter chat request timed out (40s limit exceeded).', { cause: err });
+        }
+        throw err;
+      }
     },
 
     async generateTextToImage(req: AIRouteRequest): Promise<AIRouteResponse> {
-      const model = config.settings.preferredModelByFeature['text_to_image'] ?? 'google/gemini-2.5-flash-image';
+      const preferred = config.settings.preferredModelByFeature['text_to_image'] ?? 'google/gemini-2.5-flash-image';
+      const compatible = (config.models ?? [])
+        .filter(m => m.feature.includes('text_to_image'))
+        .map(m => m.id);
+      const fallbackModels = Array.from(new Set([preferred, ...compatible])).slice(0, 2);
+
       const fullPrompt = req.stylePreset ? `${req.prompt}, ${req.stylePreset}` : (req.prompt ?? '');
-      log('openrouter', 'T2I model:', model, 'prompt:', fullPrompt.slice(0, 80));
-      const res = await fetch(`${base}/chat/completions`, {
-        method: 'POST',
-        headers: headers(),
-        body: JSON.stringify({
-          model,
-          messages: [{ role: 'user', content: [{ type: 'text', text: `Generate a stunning image: ${fullPrompt}` }] }],
-          modalities: ['image', 'text'],
-          image_config: { aspect_ratio: req.aspectRatio ?? '1:1', image_size: '1K' },
-        }),
-        signal: AbortSignal.timeout(60000),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(`OpenRouter T2I error: ${err?.error?.message ?? res.status}`);
+      log('openrouter', 'T2I fallback models:', fallbackModels, 'prompt:', fullPrompt.slice(0, 80));
+      try {
+        const res = await fetch(`${base}/chat/completions`, {
+          method: 'POST',
+          headers: headers(),
+          body: JSON.stringify({
+            models: fallbackModels,
+            messages: [{ role: 'user', content: [{ type: 'text', text: `Generate a stunning image: ${fullPrompt}` }] }],
+            modalities: ['image', 'text'],
+            image_config: { aspect_ratio: req.aspectRatio ?? '1:1', image_size: '1K' },
+            provider: { allow_fallbacks: true, require_parameters: true },
+          }),
+          signal: AbortSignal.timeout(40000),
+        });
+        if (!res.ok) {
+          await handleOpenRouterError(res, 'OpenRouter T2I');
+        }
+        const data = await res.json();
+        const imageUrl = data.choices?.[0]?.message?.images?.[0]?.image_url?.url;
+        if (!imageUrl) throw new Error('OpenRouter returned no image');
+        const actualModel = data.model || preferred;
+        const usedFallback = actualModel !== preferred;
+        return { provider: 'openrouter', model: actualModel, output: imageUrl, imageUrl, usedFallback };
+      } catch (err) {
+        if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+          throw new Error('OpenRouter T2I request timed out (40s limit exceeded).', { cause: err });
+        }
+        throw err;
       }
-      const data = await res.json();
-      const imageUrl = data.choices?.[0]?.message?.images?.[0]?.image_url?.url;
-      if (!imageUrl) throw new Error('OpenRouter returned no image');
-      return { provider: 'openrouter', model, output: imageUrl, imageUrl, usedFallback: false };
     },
 
     async generateImageEdit(req: AIRouteRequest): Promise<AIRouteResponse> {
-      const model = config.settings.preferredModelByFeature['image_edit'] ?? 'google/gemini-2.5-flash-image';
-      log('openrouter', 'ImageEdit model:', model);
+      const preferred = config.settings.preferredModelByFeature['image_edit'] ?? 'google/gemini-2.5-flash-image';
+      const compatible = (config.models ?? [])
+        .filter(m => m.feature.includes('image_edit'))
+        .map(m => m.id);
+      const fallbackModels = Array.from(new Set([preferred, ...compatible])).slice(0, 2);
+
+      log('openrouter', 'ImageEdit fallback models:', fallbackModels);
       const contentParts: object[] = [];
       if (req.image) contentParts.push({ type: 'image_url', image_url: { url: req.image } });
       contentParts.push({ type: 'text', text: `Edit this image: ${req.prompt}` });
-      const res = await fetch(`${base}/chat/completions`, {
-        method: 'POST',
-        headers: headers(),
-        body: JSON.stringify({
-          model,
-          messages: [{ role: 'user', content: contentParts }],
-          modalities: ['image', 'text'],
-          image_config: { aspect_ratio: '1:1', image_size: '1K' },
-        }),
-        signal: AbortSignal.timeout(60000),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(`OpenRouter image edit error: ${err?.error?.message ?? res.status}`);
+      try {
+        const res = await fetch(`${base}/chat/completions`, {
+          method: 'POST',
+          headers: headers(),
+          body: JSON.stringify({
+            models: fallbackModels,
+            messages: [{ role: 'user', content: contentParts }],
+            modalities: ['image', 'text'],
+            image_config: { aspect_ratio: '1:1', image_size: '1K' },
+            provider: { allow_fallbacks: true, require_parameters: true },
+          }),
+          signal: AbortSignal.timeout(40000),
+        });
+        if (!res.ok) {
+          await handleOpenRouterError(res, 'OpenRouter image edit');
+        }
+        const data = await res.json();
+        const imageUrl = data.choices?.[0]?.message?.images?.[0]?.image_url?.url;
+        if (!imageUrl) throw new Error('OpenRouter returned no edited image');
+        const actualModel = data.model || preferred;
+        const usedFallback = actualModel !== preferred;
+        return { provider: 'openrouter', model: actualModel, output: imageUrl, imageUrl, usedFallback };
+      } catch (err) {
+        if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+          throw new Error('OpenRouter image edit request timed out (40s limit exceeded).', { cause: err });
+        }
+        throw err;
       }
-      const data = await res.json();
-      const imageUrl = data.choices?.[0]?.message?.images?.[0]?.image_url?.url;
-      if (!imageUrl) throw new Error('OpenRouter returned no edited image');
-      return { provider: 'openrouter', model, output: imageUrl, imageUrl, usedFallback: false };
     },
   };
 }
@@ -313,6 +461,67 @@ function createOpenAIClient(config: ProviderConfig): ProviderClient {
         return { ok: false, error: `HTTP ${res.status}` };
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : 'Connection failed' };
+      }
+    },
+
+    async listModels(): Promise<ModelOption[]> {
+      if (!apiKey) return config.models ?? [];
+      try {
+        const res = await fetch(`${base}/models`, {
+          headers: headers(),
+          signal: AbortSignal.timeout(12000),
+        });
+        if (!res.ok) return config.models ?? [];
+        const json = await res.json();
+        const rows = Array.isArray(json?.data) ? json.data : [];
+        if (!rows.length) return config.models ?? [];
+
+        const mapped: ModelOption[] = rows.map((m: {
+          id: string;
+          name?: string;
+          architecture?: { input_modalities?: string[]; output_modalities?: string[] };
+          pricing?: { prompt?: string; image?: string };
+        }) => {
+          const outMods = m.architecture?.output_modalities ?? [];
+          const inMods = m.architecture?.input_modalities ?? [];
+          const isImageOut = outMods.includes('image') || /image|flux|dall-e|sdxl|imagen/i.test(m.id);
+          const isImageIn = inMods.includes('image');
+          const features: AIFeature[] = isImageOut
+            ? (isImageIn ? ['text_to_image', 'image_edit', 'image_to_image'] : ['text_to_image'])
+            : ['chat', 'prompt_enhance', 'inspire'];
+
+          let priceLabel: string | undefined;
+          const imgPrice = Number(m.pricing?.image ?? 0);
+          const promptPerTok = Number(m.pricing?.prompt ?? 0);
+          if (imgPrice > 0) {
+            priceLabel = `$${imgPrice.toFixed(3)} / img`;
+          } else if (promptPerTok === 0 && m.pricing?.prompt !== undefined) {
+            priceLabel = 'Free';
+          } else if (promptPerTok > 0) {
+            priceLabel = `$${(promptPerTok * 1_000_000).toFixed(2)} / 1M tok`;
+          }
+
+          return {
+            id: m.id,
+            label: m.name || m.id,
+            feature: features,
+            price: priceLabel,
+            supportsImageInput: isImageIn,
+            supportsImageOutput: isImageOut,
+            supportsStreaming: !isImageOut,
+          };
+        });
+
+        // Merge with curated defaults so default flags remain intact
+        const byId = new Map<string, ModelOption>();
+        for (const preset of config.models ?? []) byId.set(preset.id, preset);
+        for (const live of mapped) {
+          const existing = byId.get(live.id);
+          byId.set(live.id, existing ? { ...live, isDefault: existing.isDefault, feature: Array.from(new Set([...existing.feature, ...live.feature])) } : live);
+        }
+        return Array.from(byId.values());
+      } catch {
+        return config.models ?? [];
       }
     },
 
@@ -378,6 +587,67 @@ function createGrokClient(config: ProviderConfig): ProviderClient {
         return { ok: false, error: err instanceof Error ? err.message : 'Connection failed' };
       }
     },
+
+    async listModels(): Promise<ModelOption[]> {
+      if (!apiKey) return config.models ?? [];
+      try {
+        const res = await fetch(`${base}/models`, {
+          headers: headers(),
+          signal: AbortSignal.timeout(12000),
+        });
+        if (!res.ok) return config.models ?? [];
+        const json = await res.json();
+        const rows = Array.isArray(json?.data) ? json.data : [];
+        if (!rows.length) return config.models ?? [];
+
+        const mapped: ModelOption[] = rows.map((m: {
+          id: string;
+          name?: string;
+          architecture?: { input_modalities?: string[]; output_modalities?: string[] };
+          pricing?: { prompt?: string; image?: string };
+        }) => {
+          const outMods = m.architecture?.output_modalities ?? [];
+          const inMods = m.architecture?.input_modalities ?? [];
+          const isImageOut = outMods.includes('image') || /image|flux|dall-e|sdxl|imagen/i.test(m.id);
+          const isImageIn = inMods.includes('image');
+          const features: AIFeature[] = isImageOut
+            ? (isImageIn ? ['text_to_image', 'image_edit', 'image_to_image'] : ['text_to_image'])
+            : ['chat', 'prompt_enhance', 'inspire'];
+
+          let priceLabel: string | undefined;
+          const imgPrice = Number(m.pricing?.image ?? 0);
+          const promptPerTok = Number(m.pricing?.prompt ?? 0);
+          if (imgPrice > 0) {
+            priceLabel = `$${imgPrice.toFixed(3)} / img`;
+          } else if (promptPerTok === 0 && m.pricing?.prompt !== undefined) {
+            priceLabel = 'Free';
+          } else if (promptPerTok > 0) {
+            priceLabel = `$${(promptPerTok * 1_000_000).toFixed(2)} / 1M tok`;
+          }
+
+          return {
+            id: m.id,
+            label: m.name || m.id,
+            feature: features,
+            price: priceLabel,
+            supportsImageInput: isImageIn,
+            supportsImageOutput: isImageOut,
+            supportsStreaming: !isImageOut,
+          };
+        });
+
+        // Merge with curated defaults so default flags remain intact
+        const byId = new Map<string, ModelOption>();
+        for (const preset of config.models ?? []) byId.set(preset.id, preset);
+        for (const live of mapped) {
+          const existing = byId.get(live.id);
+          byId.set(live.id, existing ? { ...live, isDefault: existing.isDefault, feature: Array.from(new Set([...existing.feature, ...live.feature])) } : live);
+        }
+        return Array.from(byId.values());
+      } catch {
+        return config.models ?? [];
+      }
+    },
     async chat(req: AIRouteRequest): Promise<AIRouteResponse> {
       const model = config.settings.preferredModelByFeature['chat'] ?? 'grok-2-1212';
       const res = await fetch(`${base}/chat/completions`, {
@@ -420,6 +690,67 @@ function createQwenClient(config: ProviderConfig): ProviderClient {
         return { ok: false, error: `HTTP ${res.status}` };
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : 'Connection failed' };
+      }
+    },
+
+    async listModels(): Promise<ModelOption[]> {
+      if (!apiKey) return config.models ?? [];
+      try {
+        const res = await fetch(`${base}/models`, {
+          headers: headers(),
+          signal: AbortSignal.timeout(12000),
+        });
+        if (!res.ok) return config.models ?? [];
+        const json = await res.json();
+        const rows = Array.isArray(json?.data) ? json.data : [];
+        if (!rows.length) return config.models ?? [];
+
+        const mapped: ModelOption[] = rows.map((m: {
+          id: string;
+          name?: string;
+          architecture?: { input_modalities?: string[]; output_modalities?: string[] };
+          pricing?: { prompt?: string; image?: string };
+        }) => {
+          const outMods = m.architecture?.output_modalities ?? [];
+          const inMods = m.architecture?.input_modalities ?? [];
+          const isImageOut = outMods.includes('image') || /image|flux|dall-e|sdxl|imagen/i.test(m.id);
+          const isImageIn = inMods.includes('image');
+          const features: AIFeature[] = isImageOut
+            ? (isImageIn ? ['text_to_image', 'image_edit', 'image_to_image'] : ['text_to_image'])
+            : ['chat', 'prompt_enhance', 'inspire'];
+
+          let priceLabel: string | undefined;
+          const imgPrice = Number(m.pricing?.image ?? 0);
+          const promptPerTok = Number(m.pricing?.prompt ?? 0);
+          if (imgPrice > 0) {
+            priceLabel = `$${imgPrice.toFixed(3)} / img`;
+          } else if (promptPerTok === 0 && m.pricing?.prompt !== undefined) {
+            priceLabel = 'Free';
+          } else if (promptPerTok > 0) {
+            priceLabel = `$${(promptPerTok * 1_000_000).toFixed(2)} / 1M tok`;
+          }
+
+          return {
+            id: m.id,
+            label: m.name || m.id,
+            feature: features,
+            price: priceLabel,
+            supportsImageInput: isImageIn,
+            supportsImageOutput: isImageOut,
+            supportsStreaming: !isImageOut,
+          };
+        });
+
+        // Merge with curated defaults so default flags remain intact
+        const byId = new Map<string, ModelOption>();
+        for (const preset of config.models ?? []) byId.set(preset.id, preset);
+        for (const live of mapped) {
+          const existing = byId.get(live.id);
+          byId.set(live.id, existing ? { ...live, isDefault: existing.isDefault, feature: Array.from(new Set([...existing.feature, ...live.feature])) } : live);
+        }
+        return Array.from(byId.values());
+      } catch {
+        return config.models ?? [];
       }
     },
     async chat(req: AIRouteRequest): Promise<AIRouteResponse> {
@@ -505,6 +836,146 @@ function createComfyUIClient(config: ProviderConfig): ProviderClient {
   };
 }
 
+// ─── Generic OpenAI-Compatible Client ─────────────────────────────────
+function createOpenAICompatibleClient(provider: AIProvider, config: ProviderConfig): ProviderClient {
+  const apiKey = config.auth.apiKey ?? '';
+  const base = getSafeBaseUrl(provider, config);
+
+  const authHeaders = () => ({
+    'Content-Type': 'application/json',
+    'Authorization': `Bearer ${apiKey}`,
+  });
+
+  return {
+    async testConnection() {
+      if (!apiKey) return { ok: false, error: `API key is required for ${config.label}` };
+      if (!base) return { ok: false, error: `Base URL is required for ${config.label}` };
+      try {
+        const res = await fetch(`${base}/models`, {
+          headers: authHeaders(),
+          signal: AbortSignal.timeout(10000),
+        });
+        if (res.status === 401) return { ok: false, error: 'Invalid API key (401)' };
+        if (res.status === 403) return { ok: false, error: 'Forbidden — check key permissions (403)' };
+        if (res.ok) return { ok: true };
+        return { ok: false, error: `HTTP ${res.status}` };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : 'Connection failed' };
+      }
+    },
+
+    async listModels(): Promise<ModelOption[]> {
+      if (!apiKey || !base) return config.models ?? [];
+      try {
+        const res = await fetch(`${base}/models`, {
+          headers: authHeaders(),
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!res.ok) return config.models ?? [];
+        const json = await res.json();
+        const rows = Array.isArray(json?.data) ? json.data : [];
+        if (!rows.length) return config.models ?? [];
+        const byId = new Map<string, ModelOption>();
+        for (const preset of config.models ?? []) byId.set(preset.id, preset);
+        for (const m of rows as { id: string }[]) {
+          if (!byId.has(m.id)) {
+            const isImg = /flux|sdxl|stable-diffusion|dall-e|image/i.test(m.id);
+            byId.set(m.id, {
+              id: m.id,
+              label: m.id,
+              feature: isImg ? ['text_to_image'] : ['chat', 'prompt_enhance', 'inspire'],
+              supportsImageOutput: isImg,
+              supportsStreaming: !isImg,
+            });
+          }
+        }
+        return Array.from(byId.values());
+      } catch {
+        return config.models ?? [];
+      }
+    },
+
+    async chat(req: AIRouteRequest): Promise<AIRouteResponse> {
+      const model = req.userSelectedModel ?? config.settings.preferredModelByFeature[req.feature] ?? config.models[0]?.id ?? 'default';
+      const res = await fetch(`${base}/chat/completions`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ model, messages: [{ role: 'user', content: req.prompt }] }),
+        signal: AbortSignal.timeout(config.endpoints.timeoutMs ?? 45000),
+      });
+      if (!res.ok) throw new Error(`${config.label} chat failed: HTTP ${res.status}`);
+      const data = await res.json();
+      const text = data.choices?.[0]?.message?.content ?? '';
+      return { provider, model: data.model || model, output: text, text, usedFallback: false };
+    },
+  };
+}
+
+// ─── Anthropic (Claude) Client ────────────────────────────────────────
+function createAnthropicClient(config: ProviderConfig): ProviderClient {
+  const apiKey = config.auth.apiKey ?? '';
+  const base = getSafeBaseUrl('anthropic', config);
+
+  const authHeaders = () => ({
+    'Content-Type': 'application/json',
+    'x-api-key': apiKey,
+    'anthropic-version': '2023-06-01',
+    'anthropic-dangerous-direct-browser-access': 'true',
+  });
+
+  return {
+    async testConnection() {
+      if (!apiKey) return { ok: false, error: 'Anthropic API key is required' };
+      try {
+        const res = await fetch(`${base}/models`, {
+          headers: authHeaders(),
+          signal: AbortSignal.timeout(10000),
+        });
+        if (res.status === 401) return { ok: false, error: 'Invalid Anthropic API key (401)' };
+        if (res.ok) return { ok: true };
+        return { ok: false, error: `HTTP ${res.status}` };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : 'Connection failed' };
+      }
+    },
+    async chat(req: AIRouteRequest): Promise<AIRouteResponse> {
+      const model = req.userSelectedModel ?? config.settings.preferredModelByFeature[req.feature] ?? 'claude-sonnet-4-20250514';
+      const res = await fetch(`${base}/messages`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ model, max_tokens: 1024, messages: [{ role: 'user', content: req.prompt }] }),
+        signal: AbortSignal.timeout(45000),
+      });
+      if (!res.ok) throw new Error(`Anthropic chat failed: HTTP ${res.status}`);
+      const data = await res.json();
+      const text = data.content?.[0]?.text ?? '';
+      return { provider: 'anthropic', model: data.model || model, output: text, text, usedFallback: false };
+    },
+  };
+}
+
+// ─── Stability AI Client ──────────────────────────────────────────────
+function createStabilityClient(config: ProviderConfig): ProviderClient {
+  const apiKey = config.auth.apiKey ?? '';
+  const base = getSafeBaseUrl('stability', config);
+  return {
+    async testConnection() {
+      if (!apiKey) return { ok: false, error: 'Stability AI key is required' };
+      try {
+        const res = await fetch(`${base}/engines/list`, {
+          headers: { 'Authorization': `Bearer ${apiKey}` },
+          signal: AbortSignal.timeout(10000),
+        });
+        if (res.status === 401) return { ok: false, error: 'Invalid Stability AI key (401)' };
+        if (res.ok) return { ok: true };
+        return { ok: false, error: `HTTP ${res.status}` };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : 'Connection failed' };
+      }
+    },
+  };
+}
+
 // ─── Factory entry point ──────────────────────────────────────────────
 export function providerClientFactory(provider: AIProvider, config: ProviderConfig): ProviderClient {
   log(provider, 'Creating client...');
@@ -516,8 +987,17 @@ export function providerClientFactory(provider: AIProvider, config: ProviderConf
     case 'qwen': return createQwenClient(config);
     case 'huggingface': return createHuggingFaceClient(config);
     case 'comfyui': return createComfyUIClient(config);
+    case 'anthropic': return createAnthropicClient(config);
+    case 'stability': return createStabilityClient(config);
+    case 'nvidia':
+    case 'cheaperinference':
+    case 'mistral':
+    case 'deepseek':
+    case 'gpt4all':
+    case 'suno':
+    case 'ollama':
+      return createOpenAICompatibleClient(provider, config);
     default: {
-      // Generic fallback
       return {
         async testConnection() { return { ok: false, error: `No client implementation for provider: ${provider}` }; },
       };

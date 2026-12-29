@@ -69,7 +69,8 @@ function AnalyticsPanel() {
   // Aggregate by provider
   const byProvider = logs.reduce<Record<string, { success: number; fail: number }>>((acc, l) => {
     if (!acc[l.provider]) acc[l.provider] = { success: 0, fail: 0 };
-    l.success ? acc[l.provider].success++ : acc[l.provider].fail++;
+    if (l.success) acc[l.provider].success++;
+    else acc[l.provider].fail++;
     return acc;
   }, {});
 
@@ -201,7 +202,21 @@ function ModerationPanel({ isSuperAdmin }: { isSuperAdmin: boolean }) {
     setLoading(false);
   }, []);
 
-  useEffect(() => { fetchPending(); }, [fetchPending]);
+  useEffect(() => {
+    let cancelled = false;
+    supabase
+      .from('public_gallery')
+      .select('id, image_url, prompt, style, published_at')
+      .eq('is_approved', false)
+      .order('published_at', { ascending: true })
+      .limit(50)
+      .then(({ data }) => {
+        if (cancelled) return;
+        setPending((data as PendingImage[]) ?? []);
+        setLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, []);
 
   const handleApprove = async (id: string) => {
     setProcessing(p => ({ ...p, [id]: true }));
@@ -424,7 +439,7 @@ function SecurityPanel() {
   const items = [
     { label: 'Row Level Security (RLS)', status: 'active', desc: 'All tables protected with RLS policies' },
     { label: 'Authentication', status: 'active', desc: 'PKCE OAuth flow + OTP + password hashing' },
-    { label: 'API Key Storage', status: 'active', desc: 'Keys stored locally, never transmitted to our servers' },
+    { label: 'API Key Storage', status: 'active', desc: 'Keys are stored locally in this browser and are sent directly to the selected provider when you make a request. AVNI does not intentionally store them on its application backend.' },
     { label: 'Input Sanitization', status: 'active', desc: 'XSS, prompt injection, and bot detection active' },
     { label: 'HTTPS Only', status: 'active', desc: 'All connections encrypted via TLS 1.3' },
     { label: 'Bot Detection', status: 'active', desc: 'User-agent filtering + honeypot fields' },
