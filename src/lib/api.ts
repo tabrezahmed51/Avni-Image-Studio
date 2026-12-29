@@ -4,6 +4,8 @@ import {
   generateImageViaProvider,
   editImageViaProvider,
   getInspirePromptsViaProvider,
+  enhancePromptViaProvider,
+  describeImageViaProvider,
   hasConfiguredExternalProvider,
 } from '@/lib/providerApi';
 import { getAIIntegrationState } from '@/features/ai-integrations/store/aiIntegrationStore';
@@ -42,18 +44,32 @@ export async function invokeFunction(name: string, body: object) {
   return data;
 }
 
+export interface GenerateImageOptions {
+  negativePrompt?: string;
+  seed?: number;
+}
+
 // ─── Generate Image ───────────────────────────────────────────────────
 export async function generateImage(
   prompt: string,
   aspectRatio = '1:1',
   style = '',
-  imageBase64: string | null = null
+  imageBase64: string | null = null,
+  options?: GenerateImageOptions
 ): Promise<{ imageUrl: string; prompt: string; provider?: string }> {
-  const state = getAIIntegrationState();
   const isEdit = Boolean(imageBase64);
   const feature = isEdit ? 'image_edit' : 'text_to_image';
 
-  console.log(`[api] generateImage | mode=${isEdit ? 'edit' : 'generate'} | prompt="${prompt.slice(0, 60)}"`);
+  const parts = [prompt.trim()];
+  if (options?.negativePrompt?.trim()) {
+    parts.push(`Avoid: ${options.negativePrompt.trim()}`);
+  }
+  if (typeof options?.seed === 'number' && !Number.isNaN(options.seed)) {
+    parts.push(`[seed:${options.seed}]`);
+  }
+  const effectivePrompt = parts.join('. ');
+
+  console.log(`[api] generateImage | mode=${isEdit ? 'edit' : 'generate'} | prompt="${effectivePrompt.slice(0, 60)}"`);
 
   // 1. Try external providers first
   if (hasConfiguredExternalProvider(feature)) {
@@ -61,9 +77,9 @@ export async function generateImage(
     try {
       let result: { imageUrl: string; provider: import('@/features/ai-integrations/types/aiIntegration.types').AIProvider } | null = null;
       if (isEdit && imageBase64) {
-        result = await editImageViaProvider(prompt, imageBase64);
+        result = await editImageViaProvider(effectivePrompt, imageBase64);
       } else {
-        result = await generateImageViaProvider(prompt, aspectRatio, style);
+        result = await generateImageViaProvider(effectivePrompt, aspectRatio, style);
       }
       if (result) {
         console.log(`[api] External provider success: ${result.provider}`);
@@ -111,6 +127,24 @@ export async function getInspirePrompts(
   }
 
   throw new Error('Inspire prompts failed. Check Settings → AI Integrations.');
+}
+
+// ─── Enhance Prompt ───────────────────────────────────────────────────
+export async function enhancePrompt(prompt: string): Promise<string> {
+  const res = await enhancePromptViaProvider(prompt);
+  if (!res?.prompt) {
+    throw new Error('Prompt enhancement failed. Ensure a chat-capable AI provider is configured in Settings.');
+  }
+  return res.prompt;
+}
+
+// ─── Describe Image (Vision Image-to-Prompt) ─────────────────────────
+export async function describeImage(imageBase64: string): Promise<string> {
+  const res = await describeImageViaProvider(imageBase64);
+  if (!res?.prompt) {
+    throw new Error('Image description failed. Configure OpenRouter or Gemini in Settings → AI Integrations.');
+  }
+  return res.prompt;
 }
 
 

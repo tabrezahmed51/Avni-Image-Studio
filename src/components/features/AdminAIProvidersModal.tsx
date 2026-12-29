@@ -444,7 +444,7 @@ export default function AdminAIProvidersModal({ open, onClose }: AdminAIProvider
           {tab === 'Providers' && (
             <div className="space-y-3">
               <p className="text-xs text-muted-foreground mb-3">
-                Configure your AI providers. Keys are stored locally in your browser and never sent to our servers.
+                Configure your AI providers. Provider keys are stored locally in this browser and are sent directly to the selected provider when you make a request. AVNI does not intentionally store them on its application backend.
               </p>
               {PROVIDER_ORDER.map(p => <ProviderCard key={p} provider={p} />)}
             </div>
