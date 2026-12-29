@@ -1,17 +1,18 @@
-import { useState } from 'react';
+import { useState, lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import { AuthProvider } from '@/contexts/AuthContext';
 import ProtectedRoute from '@/components/layout/ProtectedRoute';
-import HomePage from '@/pages/HomePage';
-import AuthPage from '@/pages/AuthPage';
-import OAuthCallbackPage from '@/pages/OAuthCallbackPage';
-import AdminPage from '@/pages/AdminPage';
-import NotFound from '@/pages/NotFound';
-import GalleryPage from '@/pages/GalleryPage';
 import { AnimatePresence } from 'framer-motion';
 import StartupOverlay from '@/components/features/StartupOverlay';
 import { Analytics } from '@vercel/analytics/react';
+
+const HomePage = lazy(() => import('@/pages/HomePage'));
+const AuthPage = lazy(() => import('@/pages/AuthPage'));
+const OAuthCallbackPage = lazy(() => import('@/pages/OAuthCallbackPage'));
+const AdminPage = lazy(() => import('@/pages/AdminPage'));
+const NotFound = lazy(() => import('@/pages/NotFound'));
+const GalleryPage = lazy(() => import('@/pages/GalleryPage'));
 
 // Robots / crawler meta tag is in index.html
 // Additional security: block iframe embedding via CSP in index.html
@@ -37,28 +38,34 @@ export default function App() {
             },
           }}
         />
-        <Routes>
-          {/* Public routes */}
-          <Route path="/auth" element={<AuthPage />} />
-          <Route path="/auth/callback" element={<OAuthCallbackPage />} />
-          <Route path="/gallery" element={<GalleryPage />} />
+        <Suspense fallback={
+          <div className="min-h-screen bg-background mesh-bg flex items-center justify-center">
+            <div className="w-8 h-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+          </div>
+        }>
+          <Routes>
+            {/* Public routes */}
+            <Route path="/auth" element={<AuthPage />} />
+            <Route path="/auth/callback" element={<OAuthCallbackPage />} />
+            <Route path="/gallery" element={<GalleryPage />} />
 
-          {/* Protected routes */}
-          <Route path="/" element={
-            <ProtectedRoute>
-              <HomePage />
-            </ProtectedRoute>
-          } />
-          <Route path="/admin" element={
-            <ProtectedRoute>
-              <AdminPage />
-            </ProtectedRoute>
-          } />
-          <Route path="/admin/*" element={<Navigate to="/admin" replace />} />
+            {/* Protected routes */}
+            <Route path="/" element={
+              <ProtectedRoute>
+                <HomePage />
+              </ProtectedRoute>
+            } />
+            <Route path="/admin" element={
+              <ProtectedRoute>
+                <AdminPage />
+              </ProtectedRoute>
+            } />
+            <Route path="/admin/*" element={<Navigate to="/admin" replace />} />
 
-          {/* 404 */}
-          <Route path="*" element={<NotFound />} />
-        </Routes>
+            {/* 404 */}
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </Suspense>
       </Router>
       <Analytics />
     </AuthProvider>

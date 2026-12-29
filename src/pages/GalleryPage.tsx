@@ -79,6 +79,13 @@ export default function GalleryPage() {
         result = [...result].sort(() => Math.random() - 0.5);
       }
       setImages(result);
+      if (showLoader) {
+        const id = new URLSearchParams(window.location.search).get('id');
+        if (id) {
+          const found = result.find(img => img.id === id);
+          if (found) setSelectedImage(found);
+        }
+      }
     }
     setLoading(false);
     lastFetchRef.current = new Date();
@@ -99,7 +106,8 @@ export default function GalleryPage() {
   }, []);
 
   useEffect(() => {
-    fetchImages(true);
+    const id = setTimeout(() => { void fetchImages(true); }, 0);
+    return () => clearTimeout(id);
   }, [fetchImages]);
 
   // Start polling
@@ -131,16 +139,6 @@ export default function GalleryPage() {
       toast.error('Could not copy link');
     }
   };
-
-  // Check for ?id= param to auto-open
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const id = params.get('id');
-    if (id && images.length > 0) {
-      const found = images.find(img => img.id === id);
-      if (found) setSelectedImage(found);
-    }
-  }, [images]);
 
   return (
     <div className="min-h-screen bg-background mesh-bg">

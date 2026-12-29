@@ -1,9 +1,37 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware';
 import type {
-  AIIntegrationState, AIIntegrationAction, AIProvider,
+  AIIntegrationState, AIIntegrationAction, AIProvider, ProviderConfig,
 } from '../types/aiIntegration.types';
-import { providerRegistry } from '../services/providerRegistry';
+import { providerRegistry, ALL_PROVIDER_IDS } from '../services/providerRegistry';
+import { encryptSecret, decryptSecret } from '../utils/secretCrypto';
+
+function buildDefaultProviders(): Record<AIProvider, ProviderConfig> {
+  const result = {} as Record<AIProvider, ProviderConfig>;
+  const enabledByDefault = new Set<AIProvider>(['openrouter', 'gemini', 'qwen']);
+  for (const pid of ALL_PROVIDER_IDS) {
+    const reg = providerRegistry[pid];
+    result[pid] = {
+      ...reg,
+      provider: pid,
+      label: reg.label ?? pid,
+      auth: { apiKey: '' },
+      endpoints: reg.endpoints ?? {},
+      capabilities: reg.capabilities ?? {
+        chat: false, text_to_image: false, image_to_image: false,
+        image_edit: false, prompt_enhance: false, inspire: false,
+      },
+      models: reg.models ?? [],
+      settings: {
+        enabled: enabledByDefault.has(pid),
+        preferredModelByFeature: {},
+        fallbackPriorityByFeature: {},
+        status: 'not_configured',
+      },
+    };
+  }
+  return result;
+}
 
 // ─── Default state ────────────────────────────────────────────────────
 export const defaultAIIntegrationState: AIIntegrationState = {
@@ -20,53 +48,7 @@ export const defaultAIIntegrationState: AIIntegrationState = {
     imageUploadStrategy: 'base64',
     debugMode: false,
   },
-  providers: {
-    openrouter: {
-      ...providerRegistry.openrouter,
-      provider: 'openrouter', label: 'OpenRouter',
-      auth: { apiKey: '' },
-      settings: { enabled: true, preferredModelByFeature: {}, fallbackPriorityByFeature: {}, status: 'not_configured' },
-    } as AIIntegrationState['providers']['openrouter'],
-    openai: {
-      ...providerRegistry.openai,
-      provider: 'openai', label: 'OpenAI',
-      auth: { apiKey: '' },
-      settings: { enabled: false, preferredModelByFeature: {}, fallbackPriorityByFeature: {}, status: 'not_configured' },
-    } as AIIntegrationState['providers']['openai'],
-    gemini: {
-      ...providerRegistry.gemini,
-      provider: 'gemini', label: 'Gemini',
-      auth: { apiKey: '' },
-      settings: { enabled: true, preferredModelByFeature: {}, fallbackPriorityByFeature: {}, status: 'not_configured' },
-    } as AIIntegrationState['providers']['gemini'],
-    huggingface: {
-      ...providerRegistry.huggingface,
-      provider: 'huggingface', label: 'Hugging Face',
-      auth: { apiKey: '' },
-      settings: { enabled: false, preferredModelByFeature: {}, fallbackPriorityByFeature: {}, status: 'not_configured' },
-    } as AIIntegrationState['providers']['huggingface'],
-    grok: {
-      ...providerRegistry.grok,
-      provider: 'grok', label: 'Grok',
-      auth: { apiKey: '' },
-      endpoints: { ...(providerRegistry.grok?.endpoints ?? {}), baseUrl: 'https://api.x.ai/v1' },
-      settings: { enabled: false, preferredModelByFeature: {}, fallbackPriorityByFeature: {}, status: 'not_configured' },
-    } as AIIntegrationState['providers']['grok'],
-    qwen: {
-      ...providerRegistry.qwen,
-      provider: 'qwen', label: 'Qwen',
-      auth: { apiKey: '' },
-      endpoints: { ...(providerRegistry.qwen?.endpoints ?? {}), baseUrl: 'https://dashscope.aliyuncs.com/api/v1' },
-      settings: { enabled: true, preferredModelByFeature: {}, fallbackPriorityByFeature: {}, status: 'not_configured' },
-    } as AIIntegrationState['providers']['qwen'],
-    comfyui: {
-      ...providerRegistry.comfyui,
-      provider: 'comfyui', label: 'ComfyUI',
-      auth: { apiKey: '' },
-      settings: { enabled: false, preferredModelByFeature: {}, fallbackPriorityByFeature: {}, status: 'not_configured' },
-    } as AIIntegrationState['providers']['comfyui'],
-
-  },
+  providers: buildDefaultProviders(),
 };
 
 // ─── Reducer ──────────────────────────────────────────────────────────
@@ -122,6 +104,17 @@ function reducer(state: AIIntegrationState, action: AIIntegrationAction): AIInte
           },
         },
       };
+    case 'SET_PROVIDER_MODELS':
+      return {
+        ...state,
+        providers: {
+          ...state.providers,
+          [action.provider]: {
+            ...state.providers[action.provider],
+            models: action.models,
+          },
+        },
+      };
     case 'SET_GLOBAL_FALLBACK':
       return {
         ...state,
@@ -171,6 +164,47 @@ interface AIIntegrationStore {
   reset: () => void;
 }
 
+// ─── Encrypted Zustand storage for BYOK API keys ─────────────────────
+async function transformProviderKeys(
+  rawJson: string,
+  fn: (val: string) => Promise<string>
+): Promise<string> {
+  try {
+    const parsed = JSON.parse(rawJson) as { state?: { state?: AIIntegrationState } };
+    const providers = parsed?.state?.state?.providers;
+    if (providers && typeof providers === 'object') {
+      await Promise.all(
+        Object.values(providers).map(async (cfg) => {
+          if (cfg?.auth?.apiKey) {
+            cfg.auth.apiKey = await fn(cfg.auth.apiKey);
+          }
+          if (cfg?.auth?.secretKey) {
+            cfg.auth.secretKey = await fn(cfg.auth.secretKey);
+          }
+        })
+      );
+    }
+    return JSON.stringify(parsed);
+  } catch {
+    return rawJson;
+  }
+}
+
+const encryptedStateStorage: StateStorage = {
+  getItem: async (name) => {
+    const raw = localStorage.getItem(name);
+    if (!raw) return null;
+    return transformProviderKeys(raw, decryptSecret);
+  },
+  setItem: async (name, value) => {
+    const encrypted = await transformProviderKeys(value, encryptSecret);
+    localStorage.setItem(name, encrypted);
+  },
+  removeItem: (name) => {
+    localStorage.removeItem(name);
+  },
+};
+
 export const useAIIntegrationStore = create<AIIntegrationStore>()(
   persist(
     (set) => ({
@@ -182,7 +216,37 @@ export const useAIIntegrationStore = create<AIIntegrationStore>()(
     }),
     {
       name: 'avni-ai-integrations-v2',
+      storage: createJSONStorage(() => encryptedStateStorage),
       partialize: (s) => ({ state: s.state }),
+      merge: (persistedState, currentState) => {
+        const persisted = (persistedState as { state?: Partial<AIIntegrationState> } | undefined)?.state;
+        if (!persisted) return currentState;
+        const mergedProviders = { ...currentState.state.providers };
+        if (persisted.providers) {
+          for (const pid of ALL_PROVIDER_IDS) {
+            if (persisted.providers[pid]) {
+              const def = currentState.state.providers[pid];
+              const saved = persisted.providers[pid];
+              mergedProviders[pid] = {
+                ...def,
+                ...saved,
+                endpoints: { ...def.endpoints, ...saved.endpoints },
+                capabilities: { ...def.capabilities, ...saved.capabilities },
+                models: saved.models?.length ? saved.models : def.models,
+                settings: { ...def.settings, ...saved.settings },
+              };
+            }
+          }
+        }
+        return {
+          ...currentState,
+          state: {
+            ...currentState.state,
+            ...persisted,
+            providers: mergedProviders,
+          },
+        };
+      },
     }
   )
 );
