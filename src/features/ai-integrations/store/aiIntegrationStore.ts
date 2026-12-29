@@ -227,12 +227,21 @@ export const useAIIntegrationStore = create<AIIntegrationStore>()(
             if (persisted.providers[pid]) {
               const def = currentState.state.providers[pid];
               const saved = persisted.providers[pid];
+              const modelMap = new Map(def.models.map(m => [m.id, m]));
+              for (const sm of saved.models ?? []) {
+                const preset = modelMap.get(sm.id);
+                if (!preset) {
+                  modelMap.set(sm.id, sm);
+                } else if (sm.price && !preset.price) {
+                  modelMap.set(sm.id, { ...preset, price: sm.price });
+                }
+              }
               mergedProviders[pid] = {
                 ...def,
                 ...saved,
                 endpoints: { ...def.endpoints, ...saved.endpoints },
                 capabilities: { ...def.capabilities, ...saved.capabilities },
-                models: saved.models?.length ? saved.models : def.models,
+                models: Array.from(modelMap.values()),
                 settings: { ...def.settings, ...saved.settings },
               };
             }

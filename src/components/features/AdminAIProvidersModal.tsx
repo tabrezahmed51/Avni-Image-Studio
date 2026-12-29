@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { useAIIntegrationStore } from '@/features/ai-integrations/store/aiIntegrationStore';
 import { providerClientFactory } from '@/features/ai-integrations/services/providerClientFactory';
+import { ALL_PROVIDER_IDS } from '@/features/ai-integrations/services/providerRegistry';
 import { testOllamaConnection, listOllamaModels } from '@/lib/ollamaClient';
 import { maskApiKey } from '@/lib/security';
 import type { AIProvider } from '@/features/ai-integrations/types/aiIntegration.types';
@@ -62,9 +63,45 @@ const PROVIDER_META: Record<string, ProviderMeta> = {
     icon: '☁️', color: 'text-cyan-400', desc: 'Ollama Cloud — managed Ollama hosting with API key access.',
     docsUrl: 'https://ollama.com/cloud', keyPlaceholder: 'https://api.ollama.com',
   },
+  nvidia: {
+    icon: '🟢', color: 'text-emerald-400', desc: 'NVIDIA NIM — fast SDXL, FLUX, Llama, and Nemotron inference.',
+    docsUrl: 'https://build.nvidia.com/settings/api-keys', keyFormat: 'nvapi-...', keyPlaceholder: 'nvapi-...',
+  },
+  cheaperinference: {
+    icon: '💸', color: 'text-amber-400', desc: 'CheaperInference — cost-optimized FLUX and Llama API.',
+    docsUrl: 'https://platform.cheaperinference.com/dashboard/keys', keyPlaceholder: 'sk-...',
+  },
+  anthropic: {
+    icon: '🧠', color: 'text-orange-300', desc: 'Anthropic Claude — Sonnet & Haiku for prompts and chat.',
+    docsUrl: 'https://console.anthropic.com/settings/keys', keyFormat: 'sk-ant-...', keyPlaceholder: 'sk-ant-...',
+  },
+  mistral: {
+    icon: '🌬', color: 'text-orange-400', desc: 'Mistral AI & Pixtral Vision API.',
+    docsUrl: 'https://console.mistral.ai/api-keys', keyPlaceholder: 'Enter Mistral key...',
+  },
+  deepseek: {
+    icon: '🐋', color: 'text-blue-400', desc: 'DeepSeek V3 & R1 ultra-low-cost reasoning API.',
+    docsUrl: 'https://platform.deepseek.com/api_keys', keyFormat: 'sk-...', keyPlaceholder: 'sk-...',
+  },
+  gpt4all: {
+    icon: '🧩', color: 'text-indigo-400', desc: 'GPT4All API for lightweight open-source chat.',
+    docsUrl: 'https://api.gpt4all.ai/v1', keyPlaceholder: 'Enter GPT4All key...',
+  },
+  stability: {
+    icon: '🎨', color: 'text-purple-400', desc: 'Stability AI — Stable Image Ultra, Core & SD 3.5.',
+    docsUrl: 'https://platform.stability.ai/account/keys', keyFormat: 'sk-...', keyPlaceholder: 'sk-...',
+  },
+  suno: {
+    icon: '🎵', color: 'text-pink-400', desc: 'Suno API for creative audio/music inspiration.',
+    docsUrl: 'https://suno.com', keyPlaceholder: 'Enter Suno key...',
+  },
+  ollama: {
+    icon: '🦙', color: 'text-lime-400', desc: 'Ollama API (https://api.ollama.com/v1) for Llama & LLaVA.',
+    docsUrl: 'https://ollama.com/settings/keys', keyPlaceholder: 'Enter Ollama API key...',
+  },
 };
 
-const PROVIDER_ORDER: AIProvider[] = ['openrouter', 'gemini', 'openai', 'grok', 'qwen', 'huggingface', 'comfyui'];
+const PROVIDER_ORDER: AIProvider[] = ALL_PROVIDER_IDS;
 
 // ── Status badge ──────────────────────────────────────────────────────
 function StatusBadge({ status }: { status: string }) {
