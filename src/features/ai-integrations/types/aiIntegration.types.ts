@@ -6,7 +6,16 @@ export type AIProvider =
   | 'huggingface'
   | 'grok'
   | 'qwen'
-  | 'comfyui';
+  | 'comfyui'
+  | 'nvidia'
+  | 'cheaperinference'
+  | 'anthropic'
+  | 'mistral'
+  | 'deepseek'
+  | 'gpt4all'
+  | 'stability'
+  | 'suno'
+  | 'ollama';
 
 export type AIFeature =
   | 'chat'
@@ -31,6 +40,7 @@ export interface ModelOption {
   id: string;
   label: string;
   feature: AIFeature[];
+  price?: string;
   supportsStreaming?: boolean;
   supportsImageInput?: boolean;
   supportsImageOutput?: boolean;
@@ -116,6 +126,7 @@ export type AIIntegrationAction =
   | { type: 'SET_PROVIDER_AUTH'; provider: AIProvider; auth: Partial<ProviderAuthConfig> }
   | { type: 'SET_PROVIDER_ENDPOINTS'; provider: AIProvider; endpoints: Partial<ProviderEndpointConfig> }
   | { type: 'SET_PROVIDER_MODEL'; provider: AIProvider; feature: AIFeature; modelId: string }
+  | { type: 'SET_PROVIDER_MODELS'; provider: AIProvider; models: ModelOption[] }
   | { type: 'SET_FALLBACK_CHAIN'; feature: AIFeature; chain: AIProvider[] }
   | { type: 'SET_GLOBAL_FALLBACK'; key: 'generationFallback' | 'editingFallback'; chain: AIProvider[] }
   | { type: 'SET_PROVIDER_STATUS'; provider: AIProvider; status: ProviderStatus; error?: string }
