@@ -294,14 +294,13 @@ export default function AuthPage() {
   const navigate = useNavigate();
 
   const handleSkip = () => {
-    if (!import.meta.env.DEV) return;
     login({
       id: 'temp-guest-id',
       email: 'guest@example.com',
       username: 'Guest Developer',
       avatar: undefined
     });
-    toast.success('Logged in as Guest');
+    toast.success('Entered Studio in Guest Walkthrough mode');
     navigate('/');
   };
 
@@ -585,15 +584,11 @@ export default function AuthPage() {
                   <Lock className="w-3.5 h-3.5 text-primary" />
                   <span>Sign In</span>
                 </Button>
-                {import.meta.env.DEV && (
-                  <>
-                    <span className="text-zinc-600 flex items-center select-none">•</span>
-                    <Button onClick={handleSkip} variant="ghost" className="text-xs text-amber-400 hover:text-white flex items-center gap-1.5 hover:bg-transparent font-semibold">
-                      <ArrowRight className="w-3.5 h-3.5 text-amber-400" />
-                      <span>Skip Login</span>
-                    </Button>
-                  </>
-                )}
+                <span className="text-zinc-600 flex items-center select-none">•</span>
+                <Button onClick={handleSkip} variant="ghost" className="text-xs text-amber-400 hover:text-white flex items-center gap-1.5 hover:bg-transparent font-semibold">
+                  <ArrowRight className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Skip Login</span>
+                </Button>
               </div>
             </div>
           )}
@@ -716,11 +711,9 @@ export default function AuthPage() {
               <Button onClick={handleSignIn} disabled={loading} className="w-full auth-btn-gold py-3 h-11 rounded-xl">
                 {loading ? 'Signing in…' : <>Sign In <ArrowRight className="w-4 h-4 ml-1.5" /></>}
               </Button>
-              {import.meta.env.DEV && (
-                <Button onClick={handleSkip} variant="outline" className="w-full border border-white/10 hover:border-amber-400/50 text-zinc-400 hover:text-amber-400 py-3 h-11 rounded-xl font-bold mt-1 bg-transparent hover:bg-white/5 transition-all">
-                  Skip to Walkthrough
-                </Button>
-              )}
+              <Button onClick={handleSkip} variant="outline" className="w-full border border-white/10 hover:border-amber-400/50 text-zinc-400 hover:text-amber-400 py-3 h-11 rounded-xl font-bold mt-1 bg-transparent hover:bg-white/5 transition-all">
+                Skip to Walkthrough
+              </Button>
               <p className="text-center text-xs text-muted-foreground">
                 No account?{' '}
                 <button onClick={() => setStep('signup_email')} className="text-primary hover:underline">Create one</button>
