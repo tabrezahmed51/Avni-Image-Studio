@@ -1,10 +1,10 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
   Sparkles, ImageIcon, Wand2, Layers, Zap, Globe,
   ChevronDown, Download, RefreshCw, ArrowRight, Star,
   History, Share2, Upload, X, Lightbulb, Plus, Package, Settings2,
-  LogOut, ShieldCheck, Server, Cpu, Brain, User
+  LogOut, ShieldCheck, Server, Cpu, Brain, User, Sliders, ScanEye
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAdminRole } from '@/hooks/useAdminRole';
@@ -14,22 +14,24 @@ import { supabase } from '@/lib/supabaseClient';
 import AIIntegrationsModal from '@/features/ai-integrations/components/AIIntegrationsModal';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
-import { generateImage, getInspirePrompts, convertImageToBase64, downloadAllImagesAsZip } from '@/lib/api';
+import { generateImage, getInspirePrompts, enhancePrompt, describeImage, convertImageToBase64, downloadAllImagesAsZip } from '@/lib/api';
 import { useCreationHistory } from '@/hooks/useCreationHistory';
 import HistorySidebar from '@/components/features/HistorySidebar';
 import LightboxModal, { type LightboxImage } from '@/components/features/LightboxModal';
 import BeforeAfterSlider from '@/components/features/BeforeAfterSlider';
 import AvniAIChat, { type AvniAction } from '@/components/features/AvniAIChat';
+import CanvasFilterStudio from '@/components/features/CanvasFilterStudio';
+import MaskBrushCanvas from '@/components/features/MaskBrushCanvas';
 import { sanitizeInput } from '@/lib/security';
 
 // ─── Constants ──────────────────────────────────────────────────────
 const GALLERY_PROMPTS = [
-  { prompt: 'Cosmic nebula galaxy with vibrant purple and gold colors, ultra detailed', ar: '1:1' },
-  { prompt: 'Futuristic city skyline at dusk with neon lights reflecting on water', ar: '16:9' },
-  { prompt: 'Ethereal forest with glowing bioluminescent plants and magical atmosphere', ar: '4:3' },
-  { prompt: 'Abstract geometric art with iridescent crystals and light refractions', ar: '1:1' },
-  { prompt: 'Surreal dreamscape floating islands with waterfalls and golden sunset', ar: '16:9' },
-  { prompt: 'Underwater kingdom with coral palace and colorful sea life', ar: '4:3' },
+  { prompt: 'Cosmic nebula galaxy with vibrant purple and gold colors, ultra detailed', ar: '1:1', fallbackUrl: 'https://images.unsplash.com/photo-1534224039826-c7a0eda0e6b3?w=600&h=600&fit=crop' },
+  { prompt: 'Futuristic city skyline at dusk with neon lights reflecting on water', ar: '16:9', fallbackUrl: 'https://images.unsplash.com/photo-1519501025264-65ba15a82390?w=800&h=450&fit=crop' },
+  { prompt: 'Ethereal forest with glowing bioluminescent plants and magical atmosphere', ar: '4:3', fallbackUrl: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=720&h=540&fit=crop' },
+  { prompt: 'Abstract geometric art with iridescent crystals and light refractions', ar: '1:1', fallbackUrl: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=600&h=600&fit=crop' },
+  { prompt: 'Surreal dreamscape floating islands with waterfalls and golden sunset', ar: '16:9', fallbackUrl: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800&h=450&fit=crop' },
+  { prompt: 'Underwater kingdom with coral palace and colorful sea life', ar: '4:3', fallbackUrl: 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=720&h=540&fit=crop' },
 ];
 
 const STYLE_PRESETS = [
@@ -145,19 +147,16 @@ function GalleryCard({ item, onClick }: { item: GalleryItem; onClick: () => void
 
 // ─── Tag builder ──────────────────────────────────────────────────────
 function PromptTagBuilder({ prompt, onAppend }: { prompt: string; onAppend: (tag: string) => void }) {
-  const [activeTags, setActiveTags] = useState<Set<string>>(new Set());
-  const toggle = (tag: string) => {
-    const next = new Set(activeTags);
-    if (next.has(tag)) { next.delete(tag); onAppend(`__remove__${tag}`); }
-    else { next.add(tag); onAppend(tag); }
-    setActiveTags(next);
-  };
-  useEffect(() => {
+  const activeTags = useMemo(() => {
     const lower = prompt.toLowerCase();
     const next = new Set<string>();
     TAG_GROUPS.forEach(g => g.tags.forEach(t => { if (lower.includes(t.toLowerCase())) next.add(t); }));
-    setActiveTags(next);
+    return next;
   }, [prompt]);
+  const toggle = (tag: string) => {
+    if (activeTags.has(tag)) onAppend(`__remove__${tag}`);
+    else onAppend(tag);
+  };
   return (
     <div className="space-y-2">
       {TAG_GROUPS.map((group) => (
@@ -362,9 +361,14 @@ export default function HomePage() {
 
   const [activeTab, setActiveTab] = useState<'generate' | 'edit'>('generate');
   const [prompt, setPrompt] = useState('');
+  const [negativePrompt, setNegativePrompt] = useState('');
+  const [seed, setSeed] = useState('');
   const [style, setStyle] = useState('');
   const [aspectRatio, setAspectRatio] = useState('1:1');
   const [generating, setGenerating] = useState(false);
+  const [enhancingPrompt, setEnhancingPrompt] = useState(false);
+  const [describingImage, setDescribingImage] = useState(false);
+  const [showFilterStudio, setShowFilterStudio] = useState(false);
   const [generatedImage, setGeneratedImage] = useState<string | null>(null);
 
   // Advanced Creative Templates State
@@ -382,12 +386,15 @@ export default function HomePage() {
   const [editPrompt, setEditPrompt] = useState('');
   const [editImageBase64, setEditImageBase64] = useState<string | null>(null);
   const [editImagePreview, setEditImagePreview] = useState<string | null>(null);
+  const [maskedEditImageBase64, setMaskedEditImageBase64] = useState<string | null>(null);
   const [editResult, setEditResult] = useState<string | null>(null);
   const [editGenerating, setEditGenerating] = useState(false);
 
-  // Gallery
-  const [gallery, setGallery] = useState<GalleryItem[]>([]);
-  const [galleryLoaded, setGalleryLoaded] = useState(false);
+  // Gallery (seeded statically to prevent automatic paid API calls on mount)
+  const [gallery, setGallery] = useState<GalleryItem[]>(() =>
+    GALLERY_PROMPTS.map(p => ({ id: crypto.randomUUID(), imageUrl: p.fallbackUrl, prompt: p.prompt, loading: false }))
+  );
+  const [regeneratingSamples, setRegeneratingSamples] = useState(false);
   const [zipProgress, setZipProgress] = useState<{ packed: number; total: number } | null>(null);
 
   // Lightbox
@@ -434,11 +441,10 @@ export default function HomePage() {
     setLightboxImages([{ imageUrl, prompt: promptText }]); setLightboxIndex(0); setLightboxOpen(true);
   }, []);
 
-  // ─ Gallery seeding
-  useEffect(() => {
-    if (galleryLoaded) return;
-    setGalleryLoaded(true);
-    const items: GalleryItem[] = GALLERY_PROMPTS.map(p => ({ id: crypto.randomUUID(), imageUrl: '', prompt: p.prompt, loading: true }));
+  // ─ Explicit user-triggered sample regeneration (prevents auto-billing on load)
+  const handleRegenerateSamples = useCallback(async () => {
+    setRegeneratingSamples(true);
+    const items = gallery.map(g => ({ ...g, loading: true }));
     setGallery(items);
     const genBatch = async (batch: typeof items, offset: number) => {
       await Promise.all(batch.map(async (item, i) => {
@@ -447,20 +453,26 @@ export default function HomePage() {
           const result = await generateImage(seed.prompt, seed.ar);
           setGallery(prev => prev.map(g => g.id === item.id ? { ...g, imageUrl: result.imageUrl, loading: false } : g));
         } catch {
-          setGallery(prev => prev.map(g => g.id === item.id ? { ...g, imageUrl: `https://images.unsplash.com/photo-${1534224039826 + offset * 100 + i}?w=600&h=600&fit=crop`, loading: false } : g));
+          setGallery(prev => prev.map(g => g.id === item.id ? { ...g, imageUrl: seed.fallbackUrl, loading: false } : g));
         }
       }));
     };
-    genBatch(items.slice(0, 3), 0).then(() => genBatch(items.slice(3), 3));
-  }, [galleryLoaded]);
+    await genBatch(items.slice(0, 3), 0);
+    await genBatch(items.slice(3), 3);
+    setRegeneratingSamples(false);
+  }, [gallery]);
 
   // ─ Generate
   const handleGenerate = async () => {
     if (!prompt.trim()) { toast.error('Please enter a prompt first'); return; }
-    setGenerating(true); setGeneratedImage(null); setVariations([]);
+    setGenerating(true); setGeneratedImage(null); setVariations([]); setShowFilterStudio(false);
     try {
       const activeBase64 = (activeCategory === 'blend' && subjectImage) ? subjectImage : null;
-      const result = await generateImage(prompt.trim(), aspectRatio, style, activeBase64);
+      const parsedSeed = seed.trim() ? Number(seed.trim()) : undefined;
+      const result = await generateImage(prompt.trim(), aspectRatio, style, activeBase64, {
+        negativePrompt: negativePrompt.trim() || undefined,
+        seed: parsedSeed,
+      });
       setGeneratedImage(result.imageUrl);
       setActiveImage(result.imageUrl); // push to Zustand store for undo/redo
       toast.success('Image created!');
@@ -468,6 +480,36 @@ export default function HomePage() {
       addItem({ imageUrl: result.imageUrl, prompt: prompt.trim(), style, aspectRatio });
     } catch (err: unknown) { toast.error(err instanceof Error ? err.message : 'Generation failed'); }
     finally { setGenerating(false); }
+  };
+
+  // ─ One-Click Prompt Enhancer
+  const handleEnhancePrompt = async () => {
+    if (!prompt.trim()) { toast.error('Enter a short prompt first to enhance'); return; }
+    setEnhancingPrompt(true);
+    try {
+      const improved = await enhancePrompt(prompt.trim());
+      setPrompt(improved);
+      toast.success('Prompt enhanced!');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Prompt enhancement failed');
+    } finally {
+      setEnhancingPrompt(false);
+    }
+  };
+
+  // ─ Vision Image-to-Prompt
+  const handleDescribeImageFile = async (file: File) => {
+    setDescribingImage(true);
+    try {
+      const b64 = await convertImageToBase64(file);
+      const described = await describeImage(b64);
+      setPrompt(described);
+      toast.success('Prompt extracted from image!');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Image description failed');
+    } finally {
+      setDescribingImage(false);
+    }
   };
 
   // ─ AI Image Analyser Agent
@@ -574,7 +616,11 @@ Do not output any introductory words, explanations, or code blocks. Output ONLY 
     if (!editImageBase64) { toast.error('Please upload an image to edit'); return; }
     setEditGenerating(true); setEditResult(null);
     try {
-      const result = await generateImage(editPrompt.trim(), '1:1', '', editImageBase64);
+      const sourceImg = maskedEditImageBase64 || editImageBase64;
+      const finalPrompt = maskedEditImageBase64
+        ? `${editPrompt.trim()} [Focus edits strictly inside the highlighted golden mask area]`
+        : editPrompt.trim();
+      const result = await generateImage(finalPrompt, '1:1', '', sourceImg);
       setEditResult(result.imageUrl);
       toast.success('Image edited!');
       addItem({ imageUrl: result.imageUrl, prompt: `[Edit] ${editPrompt.trim()}`, style: '', aspectRatio: '1:1' });
@@ -691,10 +737,72 @@ Do not output any introductory words, explanations, or code blocks. Output ONLY 
             {activeTab === 'generate' && (
               <div className="space-y-4">
                 <div>
-                  <div className="flex items-center justify-between mb-1.5"><label className="text-xs font-medium text-muted-foreground">Your Prompt</label><InspireButton prompt={prompt} onSelect={setPrompt} /></div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                    <label className="text-xs font-medium text-muted-foreground">Your Prompt</label>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleEnhancePrompt}
+                        disabled={enhancingPrompt || !prompt.trim()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary/10 hover:bg-primary/20 border border-primary/30 text-primary text-[11px] font-medium transition-all disabled:opacity-50"
+                        title="Expand & enrich your prompt with AI"
+                      >
+                        <Wand2 className={`w-3 h-3 ${enhancingPrompt ? 'animate-spin' : ''}`} />
+                        {enhancingPrompt ? 'Enhancing…' : 'Enhance'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => document.getElementById('describe-image-input')?.click()}
+                        disabled={describingImage}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-secondary/70 hover:bg-secondary border border-border/50 text-foreground text-[11px] font-medium transition-all disabled:opacity-50"
+                        title="Extract an AI prompt from an image"
+                      >
+                        <ScanEye className={`w-3 h-3 text-amber-400 ${describingImage ? 'animate-pulse' : ''}`} />
+                        {describingImage ? 'Reading…' : 'Describe Image'}
+                      </button>
+                      <input
+                        id="describe-image-input"
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) void handleDescribeImageFile(file);
+                          e.target.value = '';
+                        }}
+                      />
+                      <InspireButton prompt={prompt} onSelect={setPrompt} />
+                    </div>
+                  </div>
                   <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="A majestic dragon soaring over misty mountains at golden hour…" rows={3}
                     className="w-full bg-secondary/50 border border-border rounded-xl px-3 py-2.5 text-foreground placeholder:text-muted-foreground resize-none focus:outline-none focus:ring-2 focus:ring-primary/50 text-xs sm:text-sm leading-relaxed"
                     onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) handleGenerate(); }} />
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-2">
+                    <input
+                      type="text"
+                      value={negativePrompt}
+                      onChange={(e) => setNegativePrompt(e.target.value)}
+                      placeholder="Negative prompt (e.g. blurry, watermark, text)"
+                      className="sm:col-span-2 bg-secondary/40 border border-border/70 rounded-lg px-2.5 py-1.5 text-[11px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/50"
+                    />
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        value={seed}
+                        onChange={(e) => setSeed(e.target.value)}
+                        placeholder="Seed (optional)"
+                        className="w-full bg-secondary/40 border border-border/70 rounded-lg px-2.5 py-1.5 text-[11px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/50"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setSeed(String(Math.floor(Math.random() * 999999999)))}
+                        className="px-2 py-1.5 rounded-lg bg-secondary/70 hover:bg-secondary border border-border/70 text-[11px] text-muted-foreground hover:text-foreground"
+                        title="Randomize Seed"
+                      >
+                        🎲
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
                 {/* ── ADVANCED CREATIVE TEMPLATES PANEL ── */}
@@ -930,11 +1038,13 @@ Do not output any introductory words, explanations, or code blocks. Output ONLY 
                       <img src={generatedImage} alt="Generated" className="w-full h-auto block" />
                       <div className="absolute top-2 right-2 w-7 h-7 rounded-lg bg-black/50 flex items-center justify-center pointer-events-none"><ImageIcon className="w-3.5 h-3.5 text-white/70" /></div>
                     </div>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       <Button onClick={() => { const a = document.createElement('a'); a.href = generatedImage; a.download = 'avni-studio.png'; a.click(); }} variant="outline" className="border-border hover:border-primary/50 text-xs py-2"><Download className="w-3.5 h-3.5 mr-1" />Download</Button>
+                      <Button onClick={() => setShowFilterStudio(s => !s)} variant="outline" className={`border-border hover:border-primary/50 text-xs py-2 ${showFilterStudio ? 'border-primary text-primary bg-primary/10' : ''}`}><Sliders className="w-3.5 h-3.5 mr-1" />Filters & Export</Button>
                       <ShareButton imageUrl={generatedImage} prompt={prompt} />
                       <Button onClick={handleGenerate} variant="outline" className="border-border hover:border-primary/50 text-xs py-2" disabled={generating}><RefreshCw className="w-3.5 h-3.5 mr-1" />Again</Button>
                     </div>
+                    {showFilterStudio && <CanvasFilterStudio imageUrl={generatedImage} />}
                     <PublishButton imageUrl={generatedImage} prompt={prompt} style={style} aspectRatio={aspectRatio} />
 
                     {/* Variations */}
@@ -956,12 +1066,15 @@ Do not output any introductory words, explanations, or code blocks. Output ONLY 
             {activeTab === 'edit' && (
               <div className="space-y-4">
                 {editImagePreview ? (
-                  <div className="relative rounded-xl overflow-hidden border border-border/50">
-                    <img src={editImagePreview} alt="Source" className="w-full h-40 object-cover" />
-                    <button onClick={() => { setEditImageBase64(null); setEditImagePreview(null); setEditResult(null); }} className="absolute top-2 right-2 w-6 h-6 rounded-lg bg-black/60 hover:bg-black/80 flex items-center justify-center"><X className="w-3.5 h-3.5 text-white" /></button>
-                    <div className="absolute bottom-2 left-2 text-[10px] bg-black/60 text-white px-2 py-0.5 rounded-md">Source image</div>
+                  <div className="space-y-2.5">
+                    <div className="relative rounded-xl overflow-hidden border border-border/50">
+                      <img src={editImagePreview} alt="Source" className="w-full h-36 object-cover" />
+                      <button onClick={() => { setEditImageBase64(null); setEditImagePreview(null); setMaskedEditImageBase64(null); setEditResult(null); }} className="absolute top-2 right-2 w-6 h-6 rounded-lg bg-black/60 hover:bg-black/80 flex items-center justify-center"><X className="w-3.5 h-3.5 text-white" /></button>
+                      <div className="absolute bottom-2 left-2 text-[10px] bg-black/60 text-white px-2 py-0.5 rounded-md">Source image</div>
+                    </div>
+                    <MaskBrushCanvas imageUrl={editImagePreview} onMaskChange={setMaskedEditImageBase64} />
                   </div>
-                ) : <EditUploadZone onImageSelected={(b64, preview) => { setEditImageBase64(b64); setEditImagePreview(preview); }} />}
+                ) : <EditUploadZone onImageSelected={(b64, preview) => { setEditImageBase64(b64); setEditImagePreview(preview); setMaskedEditImageBase64(null); }} />}
                 <div>
                   <label className="text-xs font-medium text-muted-foreground mb-1.5 block">Transformation Prompt</label>
                   <textarea value={editPrompt} onChange={(e) => setEditPrompt(e.target.value)} placeholder="Turn this into a watercolor painting, add dramatic storm clouds, change to sunset…" rows={3}
@@ -993,9 +1106,13 @@ Do not output any introductory words, explanations, or code blocks. Output ONLY 
           <div className="text-center mb-8">
             <h2 className="font-display text-2xl sm:text-3xl md:text-4xl font-bold mb-3">AI-Generated <span className="text-studio">Gallery</span></h2>
             <p className="text-muted-foreground text-sm max-w-lg mx-auto mb-3">Every image was created by our AI — click to expand, hover to download.</p>
-            <div className="flex items-center justify-center gap-3">
+            <div className="flex flex-wrap items-center justify-center gap-3">
               <Button onClick={handleDownloadAll} variant="outline" size="sm" className="border-primary/30 hover:border-primary/60 text-xs px-4 py-2 h-auto" disabled={!!zipProgress || gallery.every(g => g.loading)}>
                 {zipProgress ? <><Package className="w-3.5 h-3.5 mr-1.5 animate-pulse" />Packing {zipProgress.packed}/{zipProgress.total}…</> : <><Package className="w-3.5 h-3.5 mr-1.5" />Download All as ZIP</>}
+              </Button>
+              <Button onClick={handleRegenerateSamples} variant="outline" size="sm" className="border-primary/30 hover:border-primary/60 text-xs px-4 py-2 h-auto" disabled={regeneratingSamples}>
+                <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${regeneratingSamples ? 'animate-spin' : ''}`} />
+                {regeneratingSamples ? 'Generating Samples…' : 'Generate AI Samples'}
               </Button>
               <Link to="/gallery"><Button variant="outline" size="sm" className="border-primary/30 hover:border-primary/60 text-xs px-4 py-2 h-auto text-primary"><Globe className="w-3.5 h-3.5 mr-1.5" />Community Gallery</Button></Link>
             </div>

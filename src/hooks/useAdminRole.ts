@@ -17,11 +17,7 @@ export function useAdminRole(): AdminRoleState {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!user) {
-      setRole(null);
-      setLoading(false);
-      return;
-    }
+    if (!user) return;
 
     let cancelled = false;
 
@@ -43,10 +39,12 @@ export function useAdminRole(): AdminRoleState {
     return () => { cancelled = true; };
   }, [user]);
 
+  const effectiveRole = user ? role : null;
+
   return {
-    role,
-    isAdmin: role !== null,
-    isSuperAdmin: role === 'superadmin',
-    loading,
+    role: effectiveRole,
+    isAdmin: effectiveRole !== null,
+    isSuperAdmin: effectiveRole === 'superadmin',
+    loading: user ? loading : false,
   };
 }
