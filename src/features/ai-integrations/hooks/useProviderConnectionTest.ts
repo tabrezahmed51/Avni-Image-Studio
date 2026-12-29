@@ -22,6 +22,15 @@ export function useProviderConnectionTest() {
         status,
         error: result.error,
       });
+
+      if (result.ok && client.listModels) {
+        client.listModels().then((models) => {
+          if (models.length > 0) {
+            dispatch({ type: 'SET_PROVIDER_MODELS', provider, models });
+          }
+        }).catch(() => { /* keep preset models */ });
+      }
+
       return result;
     } catch (err) {
       const error = err instanceof Error ? err.message : 'Unknown error';

@@ -521,6 +521,16 @@ export default function AuthPage() {
       <div className="fixed inset-0 bg-gradient-to-t from-[#07070a] via-[#07070a]/30 to-[#07070a]/85 z-0 pointer-events-none" />
       <GlitterParticles />
 
+      {/* Always-visible top-right Skip button for UI walkthrough */}
+      <button
+        type="button"
+        onClick={handleSkip}
+        className="fixed top-4 right-4 z-30 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 text-amber-300 text-xs font-bold backdrop-blur-md transition-all shadow-lg"
+      >
+        <span>Skip Login</span>
+        <ArrowRight className="w-3.5 h-3.5" />
+      </button>
+
       <div className="w-full max-w-md relative z-10 flex flex-col items-center">
         <div className="text-center mb-6 w-full select-none flex flex-col items-center">
           <h1 className="chromium-gold-text text-5xl sm:text-6xl font-extrabold tracking-[0.25em] text-center leading-none">
@@ -579,15 +589,14 @@ export default function AuthPage() {
                 <Mail className="w-4.5 h-4.5" />
                 <span>Create Account with Email</span>
               </Button>
-              <div className="flex justify-center pt-2 gap-4">
+              <Button onClick={handleSkip} variant="outline" className="w-full border border-amber-400/40 hover:border-amber-400 text-amber-300 hover:text-white py-3 h-11 rounded-xl font-bold bg-amber-500/10 hover:bg-amber-500/20 transition-all flex items-center justify-center gap-2">
+                <ArrowRight className="w-4 h-4" />
+                <span>Skip Login (Guest Walkthrough)</span>
+              </Button>
+              <div className="flex justify-center pt-1">
                 <Button onClick={() => setStep('signin')} variant="ghost" className="text-xs text-zinc-400 hover:text-white flex items-center gap-1.5 hover:bg-transparent font-semibold">
                   <Lock className="w-3.5 h-3.5 text-primary" />
                   <span>Sign In</span>
-                </Button>
-                <span className="text-zinc-600 flex items-center select-none">•</span>
-                <Button onClick={handleSkip} variant="ghost" className="text-xs text-amber-400 hover:text-white flex items-center gap-1.5 hover:bg-transparent font-semibold">
-                  <ArrowRight className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Skip Login</span>
                 </Button>
               </div>
             </div>
@@ -746,6 +755,10 @@ export default function AuthPage() {
               </div>
               <Button onClick={handleSendOtp} disabled={loading} className="w-full auth-btn-gold py-3 h-11 rounded-xl">
                 {loading ? 'Sending OTP…' : <><Mail className="w-4 h-4 mr-2" />Send Verification Code</>}
+              </Button>
+              <Button onClick={handleSkip} variant="outline" className="w-full border border-amber-400/40 hover:border-amber-400 text-amber-300 hover:text-white py-3 h-11 rounded-xl font-bold bg-amber-500/10 hover:bg-amber-500/20 transition-all flex items-center justify-center gap-2">
+                <ArrowRight className="w-4 h-4" />
+                <span>Skip to Walkthrough</span>
               </Button>
               <p className="text-center text-xs text-muted-foreground">
                 Already have an account?{' '}
