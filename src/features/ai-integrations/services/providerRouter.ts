@@ -48,13 +48,17 @@ export function isRetryableProviderError(error: unknown): boolean {
   const msg = error.message.toLowerCase();
   return (
     msg.includes('timeout') ||
+    msg.includes('timed out') ||
     msg.includes('429') ||
     msg.includes('rate limit') ||
     msg.includes('503') ||
     msg.includes('502') ||
     msg.includes('504') ||
     msg.includes('offline') ||
-    msg.includes('network')
+    msg.includes('network') ||
+    msg.includes('402') ||
+    msg.includes('balance') ||
+    msg.includes('credit')
   );
 }
 
@@ -64,8 +68,12 @@ export function isNonRetryableError(error: unknown): boolean {
   const msg = error.message.toLowerCase();
   return (
     msg.includes('invalid api key') ||
+    msg.includes('invalid key') ||
     msg.includes('401') ||
     msg.includes('403') ||
+    msg.includes('forbidden') ||
+    msg.includes('moderated') ||
+    msg.includes('no image') ||
     msg.includes('unsupported feature') ||
     msg.includes('invalid request')
   );

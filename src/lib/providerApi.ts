@@ -13,6 +13,7 @@ import { getAIIntegrationState } from '@/features/ai-integrations/store/aiIntegr
 import { providerClientFactory } from '@/features/ai-integrations/services/providerClientFactory';
 import { ollamaChat, ollamaGenerateWithImage } from '@/lib/ollamaClient';
 import { getComputeProviderState } from '@/stores/useComputeProviderStore';
+import { isRetryableProviderError, isNonRetryableError } from '@/features/ai-integrations/services/providerRouter';
 import type { AIProvider, AIFeature, AIIntegrationState, AIRouteResponse } from '@/features/ai-integrations/types/aiIntegration.types';
 
 const DEBUG = '[ProviderApi]';
@@ -20,8 +21,9 @@ const DEBUG = '[ProviderApi]';
 // ─── Debug logger ─────────────────────────────────────────────────────
 function debugLog(msg: string, data?: unknown) {
   const state = getAIIntegrationState();
-  if (state.advancedSettings.debugMode) {
-    console.log(`${DEBUG} ${msg}`, data ?? '');
+  if (!state.advancedSettings.debugMode) return;
+  if (data !== undefined) {
+    console.log(`${DEBUG} ${msg}`, data);
   } else {
     console.log(`${DEBUG} ${msg}`);
   }
@@ -65,22 +67,6 @@ function resolveChain(feature: AIFeature, state: AIIntegrationState): AIProvider
 
   debugLog(`Resolved chain for [${feature}]:`, chain);
   return chain;
-}
-
-function isRetryable(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  const msg = error.message.toLowerCase();
-  return msg.includes('timeout') || msg.includes('timed out') || msg.includes('429') || msg.includes('rate limit') ||
-    msg.includes('503') || msg.includes('502') || msg.includes('504') || msg.includes('network') ||
-    msg.includes('402') || msg.includes('balance') || msg.includes('credit');
-}
-
-function isNonRetryable(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  const msg = error.message.toLowerCase();
-  return msg.includes('invalid api key') || msg.includes('401') ||
-    msg.includes('invalid key') || msg.includes('no image') ||
-    msg.includes('403') || msg.includes('forbidden') || msg.includes('moderated');
 }
 
 // ─── Try Ollama compute provider first (if mode = local/ollama_cloud) ──
@@ -137,11 +123,11 @@ export async function routeToExternalProvider(
     } catch (err) {
       lastError = err;
       debugLog(`Provider [${provider}] failed:`, err instanceof Error ? err.message : err);
-      if (isNonRetryable(err)) {
+      if (isNonRetryableError(err)) {
         debugLog(`Non-retryable error from [${provider}], stopping fallback`);
         break;
       }
-      if (!isRetryable(err)) break;
+      if (!isRetryableProviderError(err)) break;
     }
   }
 

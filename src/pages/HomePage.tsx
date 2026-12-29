@@ -24,12 +24,12 @@ import { sanitizeInput } from '@/lib/security';
 
 // ─── Constants ──────────────────────────────────────────────────────
 const GALLERY_PROMPTS = [
-  { prompt: 'Cosmic nebula galaxy with vibrant purple and gold colors, ultra detailed', ar: '1:1' },
-  { prompt: 'Futuristic city skyline at dusk with neon lights reflecting on water', ar: '16:9' },
-  { prompt: 'Ethereal forest with glowing bioluminescent plants and magical atmosphere', ar: '4:3' },
-  { prompt: 'Abstract geometric art with iridescent crystals and light refractions', ar: '1:1' },
-  { prompt: 'Surreal dreamscape floating islands with waterfalls and golden sunset', ar: '16:9' },
-  { prompt: 'Underwater kingdom with coral palace and colorful sea life', ar: '4:3' },
+  { prompt: 'Cosmic nebula galaxy with vibrant purple and gold colors, ultra detailed', ar: '1:1', fallbackUrl: 'https://images.unsplash.com/photo-1534224039826-c7a0eda0e6b3?w=600&h=600&fit=crop' },
+  { prompt: 'Futuristic city skyline at dusk with neon lights reflecting on water', ar: '16:9', fallbackUrl: 'https://images.unsplash.com/photo-1519501025264-65ba15a82390?w=800&h=450&fit=crop' },
+  { prompt: 'Ethereal forest with glowing bioluminescent plants and magical atmosphere', ar: '4:3', fallbackUrl: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=720&h=540&fit=crop' },
+  { prompt: 'Abstract geometric art with iridescent crystals and light refractions', ar: '1:1', fallbackUrl: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=600&h=600&fit=crop' },
+  { prompt: 'Surreal dreamscape floating islands with waterfalls and golden sunset', ar: '16:9', fallbackUrl: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800&h=450&fit=crop' },
+  { prompt: 'Underwater kingdom with coral palace and colorful sea life', ar: '4:3', fallbackUrl: 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=720&h=540&fit=crop' },
 ];
 
 const STYLE_PRESETS = [
@@ -382,11 +382,11 @@ export default function HomePage() {
   const [editResult, setEditResult] = useState<string | null>(null);
   const [editGenerating, setEditGenerating] = useState(false);
 
-  // Gallery
+  // Gallery (seeded statically to prevent automatic paid API calls on mount)
   const [gallery, setGallery] = useState<GalleryItem[]>(() =>
-    GALLERY_PROMPTS.map(p => ({ id: crypto.randomUUID(), imageUrl: '', prompt: p.prompt, loading: true }))
+    GALLERY_PROMPTS.map(p => ({ id: crypto.randomUUID(), imageUrl: p.fallbackUrl, prompt: p.prompt, loading: false }))
   );
-  const galleryLoadedRef = useRef(false);
+  const [regeneratingSamples, setRegeneratingSamples] = useState(false);
   const [zipProgress, setZipProgress] = useState<{ packed: number; total: number } | null>(null);
 
   // Lightbox
@@ -433,11 +433,11 @@ export default function HomePage() {
     setLightboxImages([{ imageUrl, prompt: promptText }]); setLightboxIndex(0); setLightboxOpen(true);
   }, []);
 
-  // ─ Gallery seeding
-  useEffect(() => {
-    if (galleryLoadedRef.current) return;
-    galleryLoadedRef.current = true;
-    const items = gallery;
+  // ─ Explicit user-triggered sample regeneration (prevents auto-billing on load)
+  const handleRegenerateSamples = useCallback(async () => {
+    setRegeneratingSamples(true);
+    const items = gallery.map(g => ({ ...g, loading: true }));
+    setGallery(items);
     const genBatch = async (batch: typeof items, offset: number) => {
       await Promise.all(batch.map(async (item, i) => {
         const seed = GALLERY_PROMPTS[offset + i];
@@ -445,11 +445,13 @@ export default function HomePage() {
           const result = await generateImage(seed.prompt, seed.ar);
           setGallery(prev => prev.map(g => g.id === item.id ? { ...g, imageUrl: result.imageUrl, loading: false } : g));
         } catch {
-          setGallery(prev => prev.map(g => g.id === item.id ? { ...g, imageUrl: `https://images.unsplash.com/photo-${1534224039826 + offset * 100 + i}?w=600&h=600&fit=crop`, loading: false } : g));
+          setGallery(prev => prev.map(g => g.id === item.id ? { ...g, imageUrl: seed.fallbackUrl, loading: false } : g));
         }
       }));
     };
-    genBatch(items.slice(0, 3), 0).then(() => genBatch(items.slice(3), 3));
+    await genBatch(items.slice(0, 3), 0);
+    await genBatch(items.slice(3), 3);
+    setRegeneratingSamples(false);
   }, [gallery]);
 
   // ─ Generate
@@ -991,9 +993,13 @@ Do not output any introductory words, explanations, or code blocks. Output ONLY 
           <div className="text-center mb-8">
             <h2 className="font-display text-2xl sm:text-3xl md:text-4xl font-bold mb-3">AI-Generated <span className="text-studio">Gallery</span></h2>
             <p className="text-muted-foreground text-sm max-w-lg mx-auto mb-3">Every image was created by our AI — click to expand, hover to download.</p>
-            <div className="flex items-center justify-center gap-3">
+            <div className="flex flex-wrap items-center justify-center gap-3">
               <Button onClick={handleDownloadAll} variant="outline" size="sm" className="border-primary/30 hover:border-primary/60 text-xs px-4 py-2 h-auto" disabled={!!zipProgress || gallery.every(g => g.loading)}>
                 {zipProgress ? <><Package className="w-3.5 h-3.5 mr-1.5 animate-pulse" />Packing {zipProgress.packed}/{zipProgress.total}…</> : <><Package className="w-3.5 h-3.5 mr-1.5" />Download All as ZIP</>}
+              </Button>
+              <Button onClick={handleRegenerateSamples} variant="outline" size="sm" className="border-primary/30 hover:border-primary/60 text-xs px-4 py-2 h-auto" disabled={regeneratingSamples}>
+                <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${regeneratingSamples ? 'animate-spin' : ''}`} />
+                {regeneratingSamples ? 'Generating Samples…' : 'Generate AI Samples'}
               </Button>
               <Link to="/gallery"><Button variant="outline" size="sm" className="border-primary/30 hover:border-primary/60 text-xs px-4 py-2 h-auto text-primary"><Globe className="w-3.5 h-3.5 mr-1.5" />Community Gallery</Button></Link>
             </div>
