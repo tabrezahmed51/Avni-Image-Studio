@@ -52,7 +52,7 @@ export const providerRegistry: Record<AIProvider, Partial<ProviderConfig>> = {
       chat: true, text_to_image: true, image_to_image: false,
       image_edit: false, prompt_enhance: true, inspire: true, customEndpoint: false,
     },
-    endpoints: { baseUrl: 'https://openrouter.ai/api/v1', chatPath: '/chat/completions', timeoutMs: 45000, retryCount: 1 },
+    endpoints: { baseUrl: 'https://openrouter.ai/api/v1', chatPath: '/chat/completions', timeoutMs: 50000, retryCount: 1 },
     models: OPENROUTER_MODELS,
   },
   openai: {

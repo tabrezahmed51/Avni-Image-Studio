@@ -53,7 +53,7 @@ export default function LightboxModal({ images, initialIndex, onClose }: Lightbo
     if (navigator.share && navigator.canShare?.(shareData)) {
       try { await navigator.share(shareData); } catch { await navigator.clipboard.writeText(current.imageUrl); }
     } else {
-      try { await navigator.clipboard.writeText(current.imageUrl); } catch {}
+      try { await navigator.clipboard.writeText(current.imageUrl); } catch { /* clipboard unavailable */ }
     }
   };
 

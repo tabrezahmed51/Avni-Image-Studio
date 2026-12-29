@@ -91,7 +91,7 @@ export default function AIIntegrationsModal({ open, onClose }: AIIntegrationsMod
   if (!open) return null;
 
   // ── GENERAL TAB ──────────────────────────────────────────────────────
-  const GeneralTab = () => (
+  const renderGeneralTab = () => (
     <div className="space-y-5">
       {/* Studio Control Mode */}
       <div>
@@ -161,7 +161,7 @@ export default function AIIntegrationsModal({ open, onClose }: AIIntegrationsMod
   );
 
   // ── INTEGRATIONS TAB ─────────────────────────────────────────────────
-  const IntegrationsTab = () => (
+  const renderIntegrationsTab = () => (
     <div className="flex gap-4 min-h-0">
       <AIProviderTabs active={activeProvider} onChange={setActiveProvider} />
       <div className="flex-1 min-w-0 overflow-y-auto">
@@ -188,7 +188,7 @@ export default function AIIntegrationsModal({ open, onClose }: AIIntegrationsMod
   );
 
   // ── FALLBACKS TAB ────────────────────────────────────────────────────
-  const FallbacksTab = () => (
+  const renderFallbacksTab = () => (
     <div className="space-y-6">
       <FeatureDefaultSelector
         activeBotProvider={state.activeBotProvider}
@@ -209,7 +209,7 @@ export default function AIIntegrationsModal({ open, onClose }: AIIntegrationsMod
   );
 
   // ── ADVANCED TAB ─────────────────────────────────────────────────────
-  const AdvancedTab = () => (
+  const renderAdvancedTab = () => (
     <div className="space-y-4">
       <div>
         <h3 className="text-sm font-semibold text-foreground mb-1">Advanced Settings</h3>
@@ -298,10 +298,10 @@ export default function AIIntegrationsModal({ open, onClose }: AIIntegrationsMod
 
         {/* Tab body */}
         <div className="flex-1 overflow-y-auto px-5 py-4 min-h-0">
-          {activeTab === 'general' && <GeneralTab />}
-          {activeTab === 'integrations' && <IntegrationsTab />}
-          {activeTab === 'fallbacks' && <FallbacksTab />}
-          {activeTab === 'advanced' && <AdvancedTab />}
+          {activeTab === 'general' && renderGeneralTab()}
+          {activeTab === 'integrations' && renderIntegrationsTab()}
+          {activeTab === 'fallbacks' && renderFallbacksTab()}
+          {activeTab === 'advanced' && renderAdvancedTab()}
         </div>
 
         {/* Footer */}

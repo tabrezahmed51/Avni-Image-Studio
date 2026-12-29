@@ -1,9 +1,10 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware';
 import type {
   AIIntegrationState, AIIntegrationAction, AIProvider,
 } from '../types/aiIntegration.types';
 import { providerRegistry } from '../services/providerRegistry';
+import { encryptSecret, decryptSecret } from '../utils/secretCrypto';
 
 // ─── Default state ────────────────────────────────────────────────────
 export const defaultAIIntegrationState: AIIntegrationState = {
@@ -171,6 +172,47 @@ interface AIIntegrationStore {
   reset: () => void;
 }
 
+// ─── Encrypted Zustand storage for BYOK API keys ─────────────────────
+async function transformProviderKeys(
+  rawJson: string,
+  fn: (val: string) => Promise<string>
+): Promise<string> {
+  try {
+    const parsed = JSON.parse(rawJson) as { state?: { state?: AIIntegrationState } };
+    const providers = parsed?.state?.state?.providers;
+    if (providers && typeof providers === 'object') {
+      await Promise.all(
+        Object.values(providers).map(async (cfg) => {
+          if (cfg?.auth?.apiKey) {
+            cfg.auth.apiKey = await fn(cfg.auth.apiKey);
+          }
+          if (cfg?.auth?.secretKey) {
+            cfg.auth.secretKey = await fn(cfg.auth.secretKey);
+          }
+        })
+      );
+    }
+    return JSON.stringify(parsed);
+  } catch {
+    return rawJson;
+  }
+}
+
+const encryptedStateStorage: StateStorage = {
+  getItem: async (name) => {
+    const raw = localStorage.getItem(name);
+    if (!raw) return null;
+    return transformProviderKeys(raw, decryptSecret);
+  },
+  setItem: async (name, value) => {
+    const encrypted = await transformProviderKeys(value, encryptSecret);
+    localStorage.setItem(name, encrypted);
+  },
+  removeItem: (name) => {
+    localStorage.removeItem(name);
+  },
+};
+
 export const useAIIntegrationStore = create<AIIntegrationStore>()(
   persist(
     (set) => ({
@@ -182,6 +224,7 @@ export const useAIIntegrationStore = create<AIIntegrationStore>()(
     }),
     {
       name: 'avni-ai-integrations-v2',
+      storage: createJSONStorage(() => encryptedStateStorage),
       partialize: (s) => ({ state: s.state }),
     }
   )

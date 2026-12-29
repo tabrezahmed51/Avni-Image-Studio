@@ -183,6 +183,33 @@ function createGeminiClient(config: ProviderConfig): ProviderClient {
 }
 
 // ─── OpenRouter Client ────────────────────────────────────────────────
+async function handleOpenRouterError(res: Response, prefix: string): Promise<never> {
+  const status = res.status;
+  let message = '';
+  try {
+    const errJson = await res.json();
+    message = errJson?.error?.message || errJson?.message || '';
+  } catch {
+    // Ignore JSON parsing failure
+  }
+
+  if (status === 401) {
+    throw new Error(`${prefix}: Invalid OpenRouter API Key (401).`);
+  }
+  if (status === 402) {
+    throw new Error(`${prefix}: Insufficient OpenRouter credits or balance (402).`);
+  }
+  if (status === 403) {
+    throw new Error(`${prefix}: Request forbidden or flagged by content moderation filters (403).`);
+  }
+  if (status === 429) {
+    throw new Error(`${prefix}: OpenRouter rate limit reached (429). Please wait and try again.`);
+  }
+
+  const detail = message ? ` - ${message}` : '';
+  throw new Error(`${prefix} failed (HTTP ${status})${detail}`);
+}
+
 function createOpenRouterClient(config: ProviderConfig): ProviderClient {
   const apiKey = config.auth.apiKey ?? '';
   const base = getSafeBaseUrl('openrouter', config);
@@ -216,76 +243,118 @@ function createOpenRouterClient(config: ProviderConfig): ProviderClient {
     },
 
     async chat(req: AIRouteRequest): Promise<AIRouteResponse> {
-      const model = config.settings.preferredModelByFeature['chat'] ?? 'google/gemini-3-flash-preview';
-      log('openrouter', 'Chat model:', model);
-      const res = await fetch(`${base}/chat/completions`, {
-        method: 'POST',
-        headers: headers(),
-        body: JSON.stringify({
-          model,
-          messages: [{ role: 'user', content: req.prompt }],
-        }),
-        signal: AbortSignal.timeout(30000),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(`OpenRouter chat error: ${err?.error?.message ?? res.status}`);
+      const preferred = config.settings.preferredModelByFeature['chat'] ?? 'google/gemini-3-flash-preview';
+      const compatible = (config.models ?? [])
+        .filter(m => m.feature.includes('chat'))
+        .map(m => m.id);
+      const fallbackModels = Array.from(new Set([preferred, ...compatible])).slice(0, 2);
+
+      log('openrouter', 'Chat fallback models:', fallbackModels);
+      try {
+        const res = await fetch(`${base}/chat/completions`, {
+          method: 'POST',
+          headers: headers(),
+          body: JSON.stringify({
+            models: fallbackModels,
+            messages: [{ role: 'user', content: req.prompt }],
+            provider: { allow_fallbacks: true, require_parameters: true },
+          }),
+          signal: AbortSignal.timeout(40000),
+        });
+        if (!res.ok) {
+          await handleOpenRouterError(res, 'OpenRouter chat');
+        }
+        const data = await res.json();
+        const text = data.choices?.[0]?.message?.content ?? '';
+        const actualModel = data.model || preferred;
+        const usedFallback = actualModel !== preferred;
+        return { provider: 'openrouter', model: actualModel, output: text, text, usedFallback };
+      } catch (err) {
+        if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+          throw new Error('OpenRouter chat request timed out (40s limit exceeded).', { cause: err });
+        }
+        throw err;
       }
-      const data = await res.json();
-      const text = data.choices?.[0]?.message?.content ?? '';
-      return { provider: 'openrouter', model, output: text, text, usedFallback: false };
     },
 
     async generateTextToImage(req: AIRouteRequest): Promise<AIRouteResponse> {
-      const model = config.settings.preferredModelByFeature['text_to_image'] ?? 'google/gemini-2.5-flash-image';
+      const preferred = config.settings.preferredModelByFeature['text_to_image'] ?? 'google/gemini-2.5-flash-image';
+      const compatible = (config.models ?? [])
+        .filter(m => m.feature.includes('text_to_image'))
+        .map(m => m.id);
+      const fallbackModels = Array.from(new Set([preferred, ...compatible])).slice(0, 2);
+
       const fullPrompt = req.stylePreset ? `${req.prompt}, ${req.stylePreset}` : (req.prompt ?? '');
-      log('openrouter', 'T2I model:', model, 'prompt:', fullPrompt.slice(0, 80));
-      const res = await fetch(`${base}/chat/completions`, {
-        method: 'POST',
-        headers: headers(),
-        body: JSON.stringify({
-          model,
-          messages: [{ role: 'user', content: [{ type: 'text', text: `Generate a stunning image: ${fullPrompt}` }] }],
-          modalities: ['image', 'text'],
-          image_config: { aspect_ratio: req.aspectRatio ?? '1:1', image_size: '1K' },
-        }),
-        signal: AbortSignal.timeout(60000),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(`OpenRouter T2I error: ${err?.error?.message ?? res.status}`);
+      log('openrouter', 'T2I fallback models:', fallbackModels, 'prompt:', fullPrompt.slice(0, 80));
+      try {
+        const res = await fetch(`${base}/chat/completions`, {
+          method: 'POST',
+          headers: headers(),
+          body: JSON.stringify({
+            models: fallbackModels,
+            messages: [{ role: 'user', content: [{ type: 'text', text: `Generate a stunning image: ${fullPrompt}` }] }],
+            modalities: ['image', 'text'],
+            image_config: { aspect_ratio: req.aspectRatio ?? '1:1', image_size: '1K' },
+            provider: { allow_fallbacks: true, require_parameters: true },
+          }),
+          signal: AbortSignal.timeout(40000),
+        });
+        if (!res.ok) {
+          await handleOpenRouterError(res, 'OpenRouter T2I');
+        }
+        const data = await res.json();
+        const imageUrl = data.choices?.[0]?.message?.images?.[0]?.image_url?.url;
+        if (!imageUrl) throw new Error('OpenRouter returned no image');
+        const actualModel = data.model || preferred;
+        const usedFallback = actualModel !== preferred;
+        return { provider: 'openrouter', model: actualModel, output: imageUrl, imageUrl, usedFallback };
+      } catch (err) {
+        if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+          throw new Error('OpenRouter T2I request timed out (40s limit exceeded).', { cause: err });
+        }
+        throw err;
       }
-      const data = await res.json();
-      const imageUrl = data.choices?.[0]?.message?.images?.[0]?.image_url?.url;
-      if (!imageUrl) throw new Error('OpenRouter returned no image');
-      return { provider: 'openrouter', model, output: imageUrl, imageUrl, usedFallback: false };
     },
 
     async generateImageEdit(req: AIRouteRequest): Promise<AIRouteResponse> {
-      const model = config.settings.preferredModelByFeature['image_edit'] ?? 'google/gemini-2.5-flash-image';
-      log('openrouter', 'ImageEdit model:', model);
+      const preferred = config.settings.preferredModelByFeature['image_edit'] ?? 'google/gemini-2.5-flash-image';
+      const compatible = (config.models ?? [])
+        .filter(m => m.feature.includes('image_edit'))
+        .map(m => m.id);
+      const fallbackModels = Array.from(new Set([preferred, ...compatible])).slice(0, 2);
+
+      log('openrouter', 'ImageEdit fallback models:', fallbackModels);
       const contentParts: object[] = [];
       if (req.image) contentParts.push({ type: 'image_url', image_url: { url: req.image } });
       contentParts.push({ type: 'text', text: `Edit this image: ${req.prompt}` });
-      const res = await fetch(`${base}/chat/completions`, {
-        method: 'POST',
-        headers: headers(),
-        body: JSON.stringify({
-          model,
-          messages: [{ role: 'user', content: contentParts }],
-          modalities: ['image', 'text'],
-          image_config: { aspect_ratio: '1:1', image_size: '1K' },
-        }),
-        signal: AbortSignal.timeout(60000),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(`OpenRouter image edit error: ${err?.error?.message ?? res.status}`);
+      try {
+        const res = await fetch(`${base}/chat/completions`, {
+          method: 'POST',
+          headers: headers(),
+          body: JSON.stringify({
+            models: fallbackModels,
+            messages: [{ role: 'user', content: contentParts }],
+            modalities: ['image', 'text'],
+            image_config: { aspect_ratio: '1:1', image_size: '1K' },
+            provider: { allow_fallbacks: true, require_parameters: true },
+          }),
+          signal: AbortSignal.timeout(40000),
+        });
+        if (!res.ok) {
+          await handleOpenRouterError(res, 'OpenRouter image edit');
+        }
+        const data = await res.json();
+        const imageUrl = data.choices?.[0]?.message?.images?.[0]?.image_url?.url;
+        if (!imageUrl) throw new Error('OpenRouter returned no edited image');
+        const actualModel = data.model || preferred;
+        const usedFallback = actualModel !== preferred;
+        return { provider: 'openrouter', model: actualModel, output: imageUrl, imageUrl, usedFallback };
+      } catch (err) {
+        if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+          throw new Error('OpenRouter image edit request timed out (40s limit exceeded).', { cause: err });
+        }
+        throw err;
       }
-      const data = await res.json();
-      const imageUrl = data.choices?.[0]?.message?.images?.[0]?.image_url?.url;
-      if (!imageUrl) throw new Error('OpenRouter returned no edited image');
-      return { provider: 'openrouter', model, output: imageUrl, imageUrl, usedFallback: false };
     },
   };
 }
