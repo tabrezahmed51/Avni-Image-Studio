@@ -1,7 +1,8 @@
-import { useState } from 'react';
-import { ChevronDown, ChevronUp, Power } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import type { AIProvider, ProviderConfig, AIFeature } from '../types/aiIntegration.types';
 import { PROVIDER_ICONS } from '../services/providerRegistry';
+import { useProviderConnectionTest } from '../hooks/useProviderConnectionTest';
 import ProviderStatusBadge from './ProviderStatusBadge';
 import ProviderHelpText from './ProviderHelpText';
 import ProviderAuthFields from './ProviderAuthFields';
@@ -22,8 +23,27 @@ interface AIProviderCardProps {
 export default function AIProviderCard({
   provider, config, onToggleEnabled, onAuthChange, onEndpointsChange, onModelSelect,
 }: AIProviderCardProps) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(true);
+  const { testConnection } = useProviderConnectionTest();
+  const lastValidatedKeyRef = useRef<string>('');
   const showEndpoints = config.capabilities.customEndpoint || config.capabilities.selfHosted || config.capabilities.gradioSpace || provider === 'comfyui';
+
+  // Auto-validate API key whenever a valid-length key is pasted or entered
+  useEffect(() => {
+    const key = config.auth.apiKey?.trim() ?? '';
+    if (!key || key.length < 8 || provider === 'comfyui') return;
+    if (key === lastValidatedKeyRef.current) return;
+
+    const timer = setTimeout(() => {
+      lastValidatedKeyRef.current = key;
+      if (!config.settings.enabled) {
+        onToggleEnabled(true);
+      }
+      void testConnection(provider, config);
+    }, 500);
+
+    return () => clearTimeout(timer);
+  }, [config, provider, testConnection, onToggleEnabled]);
 
   return (
     <div className={`rounded-2xl border transition-all duration-200 overflow-hidden ${config.settings.enabled ? 'border-primary/25 bg-card' : 'border-border/30 bg-secondary/20'}`}>

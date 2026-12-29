@@ -1,21 +1,18 @@
 import type { AIProvider } from '../types/aiIntegration.types';
-import { PROVIDER_ICONS } from '../services/providerRegistry';
+import { PROVIDER_ICONS, ALL_PROVIDER_IDS } from '../services/providerRegistry';
 import { useAIIntegrationStore } from '../store/aiIntegrationStore';
-import ProviderStatusBadge from './ProviderStatusBadge';
 
 interface AIProviderTabsProps {
   active: AIProvider;
   onChange: (provider: AIProvider) => void;
 }
 
-const ALL_PROVIDERS: AIProvider[] = ['openrouter', 'openai', 'gemini', 'huggingface', 'grok', 'qwen', 'comfyui'];
-
 export default function AIProviderTabs({ active, onChange }: AIProviderTabsProps) {
   const { state } = useAIIntegrationStore();
 
   return (
-    <div className="flex flex-col gap-1 w-36 shrink-0">
-      {ALL_PROVIDERS.map(p => {
+    <div className="flex flex-col gap-1 w-40 shrink-0 max-h-[60vh] overflow-y-auto pr-1">
+      {ALL_PROVIDER_IDS.map(p => {
         const config = state.providers[p];
         const isActive = active === p;
         return (

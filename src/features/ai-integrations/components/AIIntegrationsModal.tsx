@@ -11,7 +11,7 @@ import FeatureFallbackEditor from './FeatureFallbackEditor';
 import FeatureDefaultSelector from './FeatureDefaultSelector';
 import AdvancedSettingsPanel from './AdvancedSettingsPanel';
 import ProviderStatusBadge from './ProviderStatusBadge';
-import { PROVIDER_ICONS } from '../services/providerRegistry';
+import { PROVIDER_ICONS, ALL_PROVIDER_IDS } from '../services/providerRegistry';
 
 type SettingsTab = 'general' | 'integrations' | 'fallbacks' | 'advanced';
 
@@ -26,8 +26,6 @@ const TABS: { id: SettingsTab; label: string; icon: React.ElementType }[] = [
   { id: 'fallbacks', label: 'Defaults & Fallbacks', icon: Layers },
   { id: 'advanced', label: 'Advanced', icon: SlidersHorizontal },
 ];
-
-const ALL_PROVIDERS: AIProvider[] = ['openrouter', 'openai', 'gemini', 'huggingface', 'grok', 'qwen', 'comfyui'];
 
 const CONTROL_MODES: { value: StudioControlMode; label: string; desc: string; color: string; icon: React.ElementType }[] = [
   {
@@ -124,7 +122,7 @@ export default function AIIntegrationsModal({ open, onClose }: AIIntegrationsMod
         <h3 className="text-sm font-semibold text-foreground mb-1">Provider Overview</h3>
         <p className="text-xs text-muted-foreground mb-3">Click a row to configure your active AI providers.</p>
         <div className="space-y-1.5">
-          {ALL_PROVIDERS.map(p => {
+          {ALL_PROVIDER_IDS.map(p => {
             const config = state.providers[p];
             return (
               <button
